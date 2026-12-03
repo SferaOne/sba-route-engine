@@ -52,7 +52,7 @@ final class ReferencePairLoader {
 
     /** Reads a request file referenced by the manifest, checking its SHA-256 and the entry contract. */
     private static JsonNode readRequest(Manifest.FileRef ref) {
-        JsonNode root = JsonUtil.parse(new String(readVerifiedBytes(ref), java.nio.charset.StandardCharsets.UTF_8));
+        JsonNode root = parse(readVerifiedBytes(ref), Path.of(ref.path()));
         if (!root.isObject()) {
             throw new JsonException("$: request must be a JSON object, was " + root.getNodeType());
         }
@@ -66,7 +66,7 @@ final class ReferencePairLoader {
      * accepted. Failures name the source file and the JSON path of the offending value.
      */
     private static ArrayNode validateResult(byte[] bytes, Path source) {
-        JsonNode root = JsonUtil.parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+        JsonNode root = parse(bytes, source);
         if (!root.isArray()) {
             throw new JsonException(source + " $: result must be a JSON array, was " + root.getNodeType());
         }
@@ -97,14 +97,26 @@ final class ReferencePairLoader {
         return result;
     }
 
-    private static byte[] readVerifiedBytes(Manifest.FileRef ref) {
-        byte[] bytes = readBytes(Path.of(ref.path()));
+    private static byte[] readVerifiedBytes(Manifest.FileRef ref) {        byte[] bytes = readBytes(Path.of(ref.path()));
         String actual = sha256(bytes);
         if (!actual.equalsIgnoreCase(ref.sha256())) {
             throw new JsonException("SHA-256 mismatch for " + ref.path() + ": expected " + ref.sha256()
                     + " but was " + actual);
         }
         return bytes;
+    }
+
+    /**
+     * Parses a UTF-8 document and names its source in any parse failure. Syntax errors and repeated
+     * field names carry the same file prefix as shape errors, so a diagnostic always points at the
+     * file that produced it.
+     */
+    private static JsonNode parse(byte[] bytes, Path source) {
+        try {
+            return JsonUtil.parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (JsonException e) {
+            throw new JsonException(source + ": " + e.getMessage(), e);
+        }
     }
 
     private static byte[] readBytes(Path path) {

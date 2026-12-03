@@ -1,6 +1,8 @@
 package com.sba.routeengine.verification;
 
+import com.fasterxml.jackson.core.JsonLocation;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,6 +14,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  *
  * <p>Floating point numbers are read as exact {@link java.math.BigDecimal} values and duplicate
  * field names inside a single object are rejected, as required by the TASK-001 comparison rules.
+ *
+ * <p>Exactly one JSON document is read. Trailing content after that document is an error: a valid
+ * prefix followed by extra data is not a valid result file, and silently ignoring the tail would
+ * report a false match.
  */
 final class JsonUtil {
 
@@ -23,10 +29,20 @@ final class JsonUtil {
     }
 
     static JsonNode parse(String json) {
-        try {
-            return MAPPER.readTree(json);
+        try (JsonParser parser = MAPPER.createParser(json)) {
+            JsonNode node = MAPPER.readTree(parser);
+            if (node == null || node.isMissingNode()) {
+                throw new JsonException("Invalid JSON: document is empty");
+            }
+            if (parser.nextToken() != null) {
+                throw new JsonException("Invalid JSON: unexpected content after the first document at "
+                        + position(parser.currentLocation()));
+            }
+            return node;
+        } catch (JsonException e) {
+            throw e;
         } catch (Exception e) {
-            throw new JsonException("Invalid JSON: " + e.getMessage(), e);
+            throw new JsonException("Invalid JSON: " + describe(e), e);
         }
     }
 
@@ -45,5 +61,18 @@ final class JsonUtil {
 
     static ObjectNode createObjectNode() {
         return MAPPER.createObjectNode();
+    }
+
+    private static String describe(Exception e) {
+        if (e instanceof JsonProcessingException jpe) {
+            String message = jpe.getOriginalMessage();
+            return jpe.getLocation() == null ? message : message + " at " + position(jpe.getLocation());
+        }
+        return String.valueOf(e.getMessage());
+    }
+
+    private static String position(JsonLocation location) {
+        return location == null ? "unknown position"
+                : "line " + location.getLineNr() + ", column " + location.getColumnNr();
     }
 }

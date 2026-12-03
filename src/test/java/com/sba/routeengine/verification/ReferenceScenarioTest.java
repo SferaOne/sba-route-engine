@@ -229,11 +229,55 @@ class ReferenceScenarioTest {
         Files.writeString(file, duplicated);
         JsonException e = assertThrows(JsonException.class, () -> Harness.compare(MANIFEST, file));
         assertTrue(e.getMessage().contains("Duplicate"), e.getMessage());
+        assertTrue(e.getMessage().contains("duplicate-name.json"),
+                "a parse error must name its source file: " + e.getMessage());
+    }
+
+    /**
+     * A valid document followed by extra data is not a valid result file. Ignoring the tail would
+     * report a false match, so the whole file must be one JSON document.
+     */
+    @Test
+    void rejectsActualFileWithTrailingContent() throws IOException {
+        String text = Files.readString(Path.of("reference/expected-results/result.json"));
+        Path file = tmp.resolve("trailing-content.json");
+        Files.writeString(file, text + " {}");
+        JsonException e = assertThrows(JsonException.class, () -> Harness.compare(MANIFEST, file));
+        assertTrue(e.getMessage().contains("unexpected content after the first document"), e.getMessage());
+        assertTrue(e.getMessage().contains("trailing-content.json"),
+                "a parse error must name its source file: " + e.getMessage());
     }
 
     @Test
-    void rejectsMissingActualFile() {
-        JsonException e = assertThrows(JsonException.class,
+    void rejectsMalformedActualFileAndNamesTheSource() throws IOException {
+        Path file = tmp.resolve("broken.json");
+        Files.writeString(file, "[{\"key_orig\":\"x\"");
+        JsonException e = assertThrows(JsonException.class, () -> Harness.compare(MANIFEST, file));
+        assertTrue(e.getMessage().contains("broken.json"),
+                "a parse error must name its source file: " + e.getMessage());
+    }
+
+    /**
+     * Regression for the reviewer finding that a rewritten file kept matching. The harness must
+     * re-read the path on every call: if it cached the first read, rewriting the same path would
+     * keep reporting a match. The Gradle side of the same scenario is covered by the test inputs
+     * registered in {@code build.gradle}; this test pins the harness half.
+     */
+    @Test
+    void rereadsFileRewrittenAtTheSamePath() throws IOException {
+        Path file = tmp.resolve("same-path.json");
+        String reference = Files.readString(Path.of("reference/expected-results/result.json"));
+        Files.writeString(file, reference);
+        assertTrue(Harness.compare(MANIFEST, file).isEmpty(), "an exact copy must match");
+
+        Files.writeString(file, reference.replace("\"total\": 445000", "\"total\": 445000.01"));
+        List<Difference> differences = Harness.compare(MANIFEST, file);
+        assertFalse(differences.isEmpty(), "a file rewritten at the same path must be re-read");
+        assertEquals("$[0].total", differences.get(0).path());
+    }
+
+    @Test
+    void rejectsMissingActualFile() {        JsonException e = assertThrows(JsonException.class,
                 () -> Harness.compare(MANIFEST, tmp.resolve("does-not-exist.json")));
         assertTrue(e.getMessage().contains("Cannot read file"), e.getMessage());
     }

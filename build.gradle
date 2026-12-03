@@ -29,9 +29,22 @@ tasks.named('jar') { enabled = true }
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
-    // Allow a reviewer to substitute an actual result file via system properties.
+
+    // A reviewer substitutes an external result file and a manifest through system properties.
     // Invocation: ./gradlew test --tests '*SubmittedResultTest*' -Dverification.actual=/tmp/mutated.json
+    //
+    // Those paths are outside the project, so Gradle cannot infer them as task inputs on its own.
+    // Registering the files here keeps the snapshot honest: a changed file invalidates the test.
+    // A supplied actual file is also never reused from a previous run, because a reviewer rewrites
+    // the same path between runs and an UP-TO-DATE result would hide the difference.
     ['verification.manifest', 'verification.actual'].each { name ->
-        if (System.getProperty(name)) systemProperty name, System.getProperty(name)
+        String value = System.getProperty(name)
+        if (value) {
+            systemProperty name, value
+            inputs.file(value).withPropertyName(name).optional()
+        }
+    }
+    if (System.getProperty('verification.actual')) {
+        outputs.upToDateWhen { false }
     }
 }

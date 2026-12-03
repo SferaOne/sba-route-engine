@@ -29,4 +29,25 @@ class JsonUtilTest {
     void rejectsMalformedJson() {
         assertThrows(JsonException.class, () -> JsonUtil.parse("{not json"));
     }
+
+    /** A valid document followed by another value is not one JSON document and must be rejected. */
+    @Test
+    void rejectsTrailingContentAfterTheDocument() {
+        assertThrows(JsonException.class, () -> JsonUtil.parse("[] {}"));
+        assertThrows(JsonException.class, () -> JsonUtil.parse("[1] [2]"));
+        assertThrows(JsonException.class, () -> JsonUtil.parse("{\"a\": 1}\nnull"));
+    }
+
+    @Test
+    void rejectsEmptyDocument() {
+        assertThrows(JsonException.class, () -> JsonUtil.parse(""));
+        assertThrows(JsonException.class, () -> JsonUtil.parse("   \n\t "));
+    }
+
+    /** Whitespace around and inside a single document stays insignificant. */
+    @Test
+    void acceptsOneDocumentWithSurroundingWhitespace() {
+        JsonNode node = JsonUtil.parse("\n  {\"a\": 1}  \t\n");
+        assertEquals(1, node.get("a").asInt());
+    }
 }
