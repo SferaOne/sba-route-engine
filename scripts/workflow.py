@@ -19,6 +19,9 @@ def main():
         s={'task':a.task,'status':'DRAFT','attempt':0}
     else:
         s=json.loads(f.read_text()); st=s['status']
+        if a.action == 'check' and st == 'DRAFT':
+            print(st)
+            return
         if a.action!='approve': require(s.get('hashes')==hashes(),'Frozen specification changed')
         if a.action=='check': print(st); return
         if a.action=='approve':
