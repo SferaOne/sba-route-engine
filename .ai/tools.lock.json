@@ -1,0 +1,34 @@
+{
+  "tools": [
+    {
+      "name": "spec-kit",
+      "revision": null,
+      "approved": false
+    },
+    {
+      "name": "mattpocock/skills",
+      "revision": null,
+      "approved": false
+    },
+    {
+      "name": "superpowers",
+      "revision": null,
+      "approved": false
+    },
+    {
+      "name": "ponytail",
+      "revision": null,
+      "approved": false
+    },
+    {
+      "name": "jvm-deslop-please",
+      "revision": null,
+      "approved": false
+    },
+    {
+      "name": "shrink-anything",
+      "revision": null,
+      "approved": false
+    }
+  ]
+}
