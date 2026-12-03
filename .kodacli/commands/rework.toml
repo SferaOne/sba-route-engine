@@ -1,0 +1,28 @@
+description = "Rework an SDD task after independent review"
+
+prompt = """
+Выполни доработку SDD-задачи {{args}}.
+
+Работай исключительно в роли Implementer.
+
+Выполни python3 scripts/workflow.py check
+для указанного идентификатора задачи.
+
+Убедись, что статус REWORK_REQUIRED.
+
+Прочитай утверждённую спецификацию,
+implementation.md и review.md.
+
+Исправь замечания независимого Reviewer.
+
+Повтори сборку и тестирование.
+
+Обнови implementation.md.
+
+Не изменяй review.md, SDD, архитектуру,
+исходные материалы и status.json.
+
+Не выполняй Git commit.
+
+Следуй системному промпту Implementer.
+"""

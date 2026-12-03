@@ -1,0 +1,37 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.5.11'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.sba'
+version = '0.0.1-SNAPSHOT'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'com.fasterxml.jackson.core:jackson-databind'
+}
+
+// TASK-001 is a verification harness only: no application entry point.
+// Disable the executable jar and keep a plain library jar instead.
+tasks.named('bootJar') { enabled = false }
+tasks.named('jar') { enabled = true }
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // Allow a reviewer to substitute an actual result file via system properties.
+    // Invocation: ./gradlew test --tests '*SubmittedResultTest*' -Dverification.actual=/tmp/mutated.json
+    ['verification.manifest', 'verification.actual'].each { name ->
+        if (System.getProperty(name)) systemProperty name, System.getProperty(name)
+    }
+}

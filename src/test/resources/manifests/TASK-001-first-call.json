@@ -1,0 +1,36 @@
+{
+  "scenario": "TASK-001-first-call",
+  "description": "First saved getRateList selection from the ready prc_rate_tree. Offline verification of the SQL result array only.",
+  "request": {
+    "path": "reference/requests/request.json",
+    "sha256": "09ce85e0d2a05a8915e08ddafa55f09f3854d3a02a8852f591dbb0b66db2f22a"
+  },
+  "expected": {
+    "path": "reference/expected-results/result.json",
+    "sha256": "96ed11cec6ae905621157f0ef60a289267c1358231859063b6482a33f06b4319"
+  },
+  "inputs": [
+    {
+      "path": "reference/expected-results/prc_rate_tree_202612031324.csv",
+      "sha256": "4b301e2b040bdc23e8b2b049e66eec731ebd980dfbc733573d867eef4e240d6a",
+      "role": "input snapshot of prc_rate_tree that the SQL selects from"
+    },
+    {
+      "path": "reference/sql/fn_get_ratelist_json.sql",
+      "sha256": "8743a159702403910d96b8d6ee2f76deb805868cf8ebfeeff5a1c8d4e3951f54",
+      "role": "SQL definition of the referenced function"
+    }
+  ],
+  "sqlCall": "fruityloops.fn_get_ratelist_json('2024-04-03'::date, 72, '2'::varchar, 8, 112, 0, ''::varchar)",
+  "vLang": 0,
+  "source": {
+    "origin": "Owner-provided saved SQL output for the getRateList call above. SQL is the source of the reference. The saved request file carries no v_lang; the language argument is the scenario metadata recorded in this manifest and matches the sixth argument of the SQL call.",
+    "boundaries": "Comparison covers the SQL result array before the PHP wrapper and public-method side effects. Re-running the SQL itself is out of scope for TASK-001. Hashes bind the scenario to these exact files; they do not establish how the prc_rate_tree snapshot was produced.",
+    "openQuestions": "Execution date, time zone and full snapshot provenance for re-running the SQL are not yet fixed; empty results, other client modes, equal ranks and the SQL ordering guarantee are not covered by this pair. See specs/TASK-001/spec.md open questions."
+  },
+  "expectedCounts": {
+    "objects": 254,
+    "uniqueKeyOrig": 254,
+    "detailRows": 738
+  }
+}

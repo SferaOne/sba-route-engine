@@ -1,0 +1,34 @@
+description = "Implement an approved SDD task"
+
+prompt = """
+Выполни утверждённую SDD-задачу {{args}}.
+
+Работай исключительно в роли Implementer.
+
+Прочитай AGENTS.md, ARCHITECTURE.md,
+.ai/project.md и .ai/tools.md.
+
+Выполни python3 scripts/workflow.py check
+для указанного идентификатора задачи.
+
+Убедись, что статус задачи APPROVED.
+
+Прочитай spec.md, plan.md, tasks.md
+и status.json текущей задачи.
+
+Реализуй задачу в утверждённых границах.
+
+Выполни сборку и тестирование.
+
+Сформируй implementation.md.
+
+При блокирующем противоречии сформируй
+change-request.md.
+
+Не изменяй SDD, архитектуру, исходные
+материалы и status.json.
+
+Не выполняй Git commit.
+
+Следуй системному промпту Implementer.
+"""

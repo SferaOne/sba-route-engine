@@ -1,0 +1,23 @@
+{
+  "scenario": "no-inputs",
+  "vLang": 0,
+  "sqlCall": "fruityloops.fn_get_ratelist_json('2024-04-03'::date, 72, '2'::varchar, 8, 112, 0, ''::varchar)",
+  "request": {
+    "path": "reference/requests/request.json",
+    "sha256": "09ce85e0d2a05a8915e08ddafa55f09f3854d3a02a8852f591dbb0b66db2f22a"
+  },
+  "expected": {
+    "path": "reference/expected-results/result.json",
+    "sha256": "96ed11cec6ae905621157f0ef60a289267c1358231859063b6482a33f06b4319"
+  },
+  "source": {
+    "origin": "synthetic test manifest: inputs section is absent",
+    "boundaries": "synthetic test manifest",
+    "openQuestions": "synthetic test manifest"
+  },
+  "expectedCounts": {
+    "objects": 254,
+    "uniqueKeyOrig": 254,
+    "detailRows": 738
+  }
+}
