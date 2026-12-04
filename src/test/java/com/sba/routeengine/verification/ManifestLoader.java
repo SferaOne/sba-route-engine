@@ -55,14 +55,18 @@ final class ManifestLoader {
         return inputs;
     }
 
+    /**
+     * Reads the manifest as strict UTF-8 and names the manifest file in every failure, including
+     * syntax errors, so a substituted manifest is identifiable from the diagnostic alone.
+     */
     private static JsonNode readTree(Path path) {
+        byte[] bytes;
         try {
-            return JsonUtil.parse(Files.readString(path));
-        } catch (JsonException e) {
-            throw e;
+            bytes = Files.readAllBytes(path);
         } catch (Exception e) {
             throw new JsonException("Cannot read manifest " + path + ": " + e.getMessage(), e);
         }
+        return JsonUtil.parseStrict(bytes, path);
     }
 
     private static JsonNode require(JsonNode node, String field) {

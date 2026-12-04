@@ -107,16 +107,13 @@ final class ReferencePairLoader {
     }
 
     /**
-     * Parses a UTF-8 document and names its source in any parse failure. Syntax errors and repeated
-     * field names carry the same file prefix as shape errors, so a diagnostic always points at the
-     * file that produced it.
+     * Parses a UTF-8 document and names its source in any failure. Decoding is strict, so a
+     * malformed byte is rejected instead of being replaced by U+FFFD. Syntax errors, repeated field
+     * names and decode errors carry the same file prefix as shape errors, so a diagnostic always
+     * points at the file that produced it.
      */
     private static JsonNode parse(byte[] bytes, Path source) {
-        try {
-            return JsonUtil.parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
-        } catch (JsonException e) {
-            throw new JsonException(source + ": " + e.getMessage(), e);
-        }
+        return JsonUtil.parseStrict(bytes, source);
     }
 
     private static byte[] readBytes(Path path) {
