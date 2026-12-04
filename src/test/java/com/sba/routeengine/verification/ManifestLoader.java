@@ -7,7 +7,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Loads and validates a scenario manifest from disk. */
+/**
+ * Loads and validates a scenario manifest from disk.
+ *
+ * <p>Every required value is checked for its JSON type before conversion. The lenient accessors
+ * ({@code asInt()}, {@code asText()}) silently turn a wrong type into {@code 0} or {@code ""},
+ * which would accept a manifest that violates the scenario contract: {@code "vLang":
+ * {"invalid": true}} would become {@code 0} and the scenario would pass with a broken contract.
+ *
+ * <p>Diagnostics name the manifest file and the JSON path of the offending value.
+ */
 final class ManifestLoader {
 
     private ManifestLoader() {
@@ -16,25 +25,32 @@ final class ManifestLoader {
     static Manifest load(Path manifestPath) {
         JsonNode root = readTree(manifestPath);
         try {
-            JsonNode request = require(root, "request");
-            JsonNode expected = require(root, "expected");
-            JsonNode source = require(root, "source");
-            JsonNode counts = require(root, "expectedCounts");
+            if (!root.isObject()) {
+                throw new JsonException("$: manifest must be a JSON object, was " + root.getNodeType());
+            }
+            JsonNode request = requireObject(root, "request", "$");
+            JsonNode expected = requireObject(root, "expected", "$");
+            JsonNode source = requireObject(root, "source", "$");
+            JsonNode counts = requireObject(root, "expectedCounts", "$");
             return new Manifest(
-                    require(root, "scenario").asText(),
-                    require(root, "vLang").asInt(),
-                    require(root, "sqlCall").asText(),
-                    new Manifest.FileRef(require(request, "path").asText(), require(request, "sha256").asText()),
-                    new Manifest.FileRef(require(expected, "path").asText(), require(expected, "sha256").asText()),
-                    readInputs(require(root, "inputs")),
+                    requireText(root, "scenario", "$"),
+                    requireInt(root, "vLang", "$"),
+                    requireText(root, "sqlCall", "$"),
+                    new Manifest.FileRef(
+                            requireText(request, "path", "$.request"),
+                            requireText(request, "sha256", "$.request")),
+                    new Manifest.FileRef(
+                            requireText(expected, "path", "$.expected"),
+                            requireText(expected, "sha256", "$.expected")),
+                    readInputs(require(root, "inputs", "$")),
                     new Manifest.Source(
-                            require(source, "origin").asText(),
-                            require(source, "boundaries").asText(),
-                            require(source, "openQuestions").asText()),
+                            requireText(source, "origin", "$.source"),
+                            requireText(source, "boundaries", "$.source"),
+                            requireText(source, "openQuestions", "$.source")),
                     new Manifest.ExpectedCounts(
-                            require(counts, "objects").asInt(),
-                            require(counts, "uniqueKeyOrig").asInt(),
-                            require(counts, "detailRows").asInt()));
+                            requireInt(counts, "objects", "$.expectedCounts"),
+                            requireInt(counts, "uniqueKeyOrig", "$.expectedCounts"),
+                            requireInt(counts, "detailRows", "$.expectedCounts")));
         } catch (RuntimeException e) {
             throw new JsonException("Invalid manifest " + manifestPath + ": " + e.getMessage(), e);
         }
@@ -42,15 +58,19 @@ final class ManifestLoader {
 
     private static List<Manifest.Input> readInputs(JsonNode node) {
         if (!node.isArray()) {
-            throw new JsonException("'inputs' must be a JSON array, was " + node.getNodeType());
+            throw new JsonException("$.inputs: must be a JSON array, was " + node.getNodeType());
         }
         List<Manifest.Input> inputs = new ArrayList<>();
         for (int i = 0; i < node.size(); i++) {
             JsonNode input = node.get(i);
+            String path = "$.inputs[" + i + "]";
+            if (!input.isObject()) {
+                throw new JsonException(path + ": must be a JSON object, was " + input.getNodeType());
+            }
             inputs.add(new Manifest.Input(
-                    require(input, "path").asText(),
-                    require(input, "sha256").asText(),
-                    require(input, "role").asText()));
+                    requireText(input, "path", path),
+                    requireText(input, "sha256", path),
+                    requireText(input, "role", path)));
         }
         return inputs;
     }
@@ -69,11 +89,35 @@ final class ManifestLoader {
         return JsonUtil.parseStrict(bytes, path);
     }
 
-    private static JsonNode require(JsonNode node, String field) {
+    private static JsonNode require(JsonNode node, String field, String path) {
         JsonNode value = node.get(field);
         if (value == null) {
-            throw new JsonException("Missing field '" + field + "'");
+            throw new JsonException(path + "." + field + ": missing required field");
         }
         return value;
+    }
+
+    private static JsonNode requireObject(JsonNode node, String field, String path) {
+        JsonNode value = require(node, field, path);
+        if (!value.isObject()) {
+            throw new JsonException(path + "." + field + ": expected OBJECT, was " + value.getNodeType());
+        }
+        return value;
+    }
+
+    private static String requireText(JsonNode node, String field, String path) {
+        JsonNode value = require(node, field, path);
+        if (!value.isTextual()) {
+            throw new JsonException(path + "." + field + ": expected STRING, was " + value.getNodeType());
+        }
+        return value.textValue();
+    }
+
+    private static int requireInt(JsonNode node, String field, String path) {
+        JsonNode value = require(node, field, path);
+        if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+            throw new JsonException(path + "." + field + ": expected INTEGER, was " + value.getNodeType());
+        }
+        return value.intValue();
     }
 }

@@ -1,337 +1,253 @@
 # Implementation report — TASK-001
 
-Role: Implementer. Дата: 2026-12-03. Ветка: `master`.
-Попытка: **3 (rework)** после review attempt 2 с вердиктом FAIL.
+Role: Implementer. Дата: 2026-12-04. Ветка: `master`.
+Попытка: **4 (rework)** после review attempt 3 с вердиктом FAIL.
 Git commit не выполнялся. `status.json`, утверждённая спецификация, `reference/`, `docs/`, `scripts/`, `.ai/`, `.koda/`, `.opencode/`, `AGENTS.md`, `ARCHITECTURE.md` не изменялись.
 
 ## 1. Вход в rework
 
-### Попытка 3 (текущая)
-
 | Проверка | Команда | Результат |
 | --- | --- | --- |
 | Статус | `python3 scripts/workflow.py check TASK-001` | `REWORK_REQUIRED`, exit 0 — соответствует команде `rework` |
-| Замечания | чтение `specs/TASK-001/review.md` (попытка 2) | Вердикт FAIL, 3 замечания; AC-003 — FAIL, AC-001/002/004/005/006 — PASS |
+| Замечания | чтение `specs/TASK-001/review.md` (attempt 3) | Вердикт **FAIL**; AC-003 — FAIL, остальные AC — PASS |
 | Целостность SDD | хеши в `status.json` | `spec.md` / `plan.md` / `tasks.md` совпадают |
-| Точка отсчёта | `git log --oneline` | HEAD `83ed136`; ревьюируемый candidate `0957e16` |
+| Точка отсчёта | `git log --oneline` | HEAD `db7b798` (review attempt 3), ревьюируемый candidate `05bda5b` |
+| Рабочее дерево | `git status` | только `specs/TASK-001/status.json` (изменён переходом workflow, не Implementer'ом) |
 
-Замечания Reviewer попытки 2 и их статус:
+### Замечания review attempt 3 и их статус
 
 | # | Замечание | Владелец | Статус после rework |
 | --- | --- | --- | --- |
-| 1 | **Блокирующий.** `ReferencePairLoader` декодирует через `new String(bytes, UTF_8)` без строгой проверки: байт `0xFF` заменяется на U+FFFD, и повреждённый файл совпадает с эталоном, законно содержащим этот символ | Implementer | **Исправлено** |
-| 2 | **Значимый.** Ошибка синтаксиса внешнего манифеста не содержит имени файла (`ManifestLoader:58`) | Implementer | **Исправлено** |
-| 3 | **Блокирующий.** В `base..candidate` вошли изменения вне разрешённых путей | Владелец workflow | **Требует решения владельца** — вне полномочий Implementer |
+| 1 | **Блокирующий, AC-003.** Обязательное `vLang` читается через `asInt()` без проверки типа: манифест с `"vLang": {"invalid": true}` принимается с exit 0, значение тихо становится `0`. Такой же подход нужен для обязательных счётчиков | Implementer | **Исправлено** — разделы 2 и 5 |
+| 2 | **Блокирующий, состав поставки.** В диапазоне `base..candidate` есть изменения вне разрешённых путей | Владелец workflow | **Закрыто решением владельца** — вариант A, CR-003, раздел 3 |
 
-### Попытка 2 (предыдущая)
+### История предыдущих попыток
 
-| Проверка | Результат |
-| --- | --- |
-| Статус на входе | `REWORK_REQUIRED`, exit 0 |
-| Замечания review attempt 1 | Вердикт FAIL, 4 замечания, AC-001 и AC-003 — FAIL |
-| Точка отсчёта | HEAD `cb4842d`, candidate `94438eb` |
+| Попытка | Вердикт | Замечания Implementer'у | Итог |
+| --- | --- | --- | --- |
+| 2 | FAIL | ложный `UP-TO-DATE` при подстановке внешнего файла; хвост JSON и потеря пути источника | исправлено, подтверждено в attempt 2 |
+| 3 | FAIL | нестрогая UTF-8-декодировка (байт `0xFF` → U+FFFD, ложное совпадение); ошибка манифеста без имени файла | исправлено, подтверждено в attempt 3 (эти AC — PASS) |
+| 4 (текущая) | — | тип `vLang` и счётчиков; состав диапазона | тип исправлен; состав закрыт решением владельца (вариант A, CR-003) |
 
-| # | Замечание | Статус после попытки 2 |
-| --- | --- | --- |
-| 1 | Ложный успех: Gradle пропускает сравнение после изменения внешнего JSON по прежнему пути (`:test UP-TO-DATE`) | **Исправлено**, подтверждено Reviewer в attempt 2 (AC-004 PASS) |
-| 2 | Ложный успех: некорректный JSON с хвостом признаётся совпавшим; ошибки синтаксиса и повтора имени теряют путь файла | **Исправлено** для actual-файла; дефект с манифестом выявлен в attempt 2 и закрыт в попытке 3 |
-| 3 | Диапазон candidate содержит изменения вне разрешённых путей | **Требует решения владельца workflow** |
-| 4 | Совместимость Gradle × Spring Boot и согласование зависимости `jackson-databind` | **Закрыто**: Gradle 8.12.1, зависимость утверждена (CR-002, вариант A) |
+## 2. Исправление замечания 1 — типы обязательных полей манифеста
 
-## 2. Candidate changes / files
+### Причина
 
-### Попытка 3 (текущая)
+`ManifestLoader.load` читал обязательные значения лояльными аксессорами Jackson: `asInt()` и `asText()`. Для неверного типа они не бросают исключение, а возвращают значение по умолчанию: `asInt()` → `0`, `asText()` → `""`. Поэтому манифест с `"vLang": {"invalid": true}` давал `vLang = 0`, контракт сценария оказывался нарушен, но проверка проходила успешно. Тот же класс дефекта был у счётчиков `expectedCounts.objects` / `uniqueKeyOrig` / `detailRows` и у всех обязательных строковых полей.
 
-| Файл | Изменение |
-| --- | --- |
-| `src/test/java/…/JsonUtil.java` | Добавлен `parseStrict(byte[], Path)`: строгое декодирование UTF-8 (`CodingErrorAction.REPORT` для malformed и unmappable), любая ошибка получает префикс пути источника |
-| `src/test/java/…/ReferencePairLoader.java` | `parse` делегирует в `JsonUtil.parseStrict` — нестрогое `new String(bytes, UTF_8)` удалено |
-| `src/test/java/…/ManifestLoader.java` | `readTree` читает байты и разбирает через `parseStrict`, поэтому имя манифеста попадает в ошибки синтаксиса |
-| `src/test/java/…/ReferencePairLoaderTest.java` | +3 теста: невалидный UTF-8 в actual, невалидный UTF-8 в request, манифест с синтаксической ошибкой называет файл |
-| `specs/TASK-001/implementation.md` | Этот отчёт |
+### Реализация
 
-### Попытка 2 (вошла в candidate `0957e16`)
-
-| Файл | Изменение |
-| --- | --- |
-| `gradle/wrapper/gradle-wrapper.properties` | Wrapper переведён на Gradle **8.12.1**; `distributionSha256Sum=8d97a97984f6cbd2b85fe4c60a743440a347544bf18818048e611f5288d46c94` |
-| `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` | Перегенерированы `./gradlew wrapper --gradle-version 8.12.1` |
-| `build.gradle` | Внешние пути `verification.manifest` / `verification.actual` зарегистрированы как входы задачи `test`; при заданном фактическом файле повторный запуск обязателен (`outputs.upToDateWhen { false }`) |
-| `src/test/java/…/JsonUtil.java` | Читается ровно один JSON-документ: хвост после значения — ошибка, пустой документ — ошибка, позиция в сообщении |
-| `src/test/java/…/ReferencePairLoader.java` | Ошибки разбора получают префикс пути к файлу-источнику (синтаксис и повтор имени поля) |
-| `src/test/java/…/JsonUtilTest.java` | +3 теста: хвост, пустой документ, документ с окружающими пробелами |
-| `src/test/java/…/ReferenceScenarioTest.java` | +3 теста: хвост во внешнем файле, синтаксическая ошибка с путём источника, перечитывание файла по тому же пути |
-| `specs/TASK-001/change-request.md` | CR-002 на утверждение `jackson-databind` (утверждён владельцем) |
-| `.gitignore` | Исключение `.idea/` |
-
-Не изменялись: `reference/**`, `src/main/**` (не создавался), утверждённый SDD, защищённые пути.
-
-## 3. Исправление замечания 1 (попытка 3) — строгое декодирование UTF-8
-
-**Причина.** `new String(bytes, StandardCharsets.UTF_8)` — нестрогая операция: недопустимая последовательность заменяется на U+FFFD без ошибки. Если эталон законно содержит U+FFFD (например, в `title`), повреждённый файл с байтом `0xFF` в той же позиции декодируется в тот же символ и сравнение сообщает совпадение.
-
-**Исправление.** В `JsonUtil` добавлен `parseStrict(byte[], Path)`:
+`src/test/java/com/sba/routeengine/verification/ManifestLoader.java` переведён на типизированные аксессоры. Тип проверяется **до** конверсии, диагностика содержит JSON-путь поля:
 
 ```java
-CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT);
-```
-
-`CharacterCodingException` превращается в `JsonException`, а `parseStrict` добавляет путь источника ко всем ошибкам — и декодирования, и разбора. `ReferencePairLoader.parse` и `ManifestLoader.readTree` переведены на этот метод; других мест с нестрогим чтением в `src/test/java` не осталось (проверено `grep` по `new String(` / `readString(` / `readAllBytes(`).
-
-**TDD.** Сначала RED: тесты `rejectsActualFileWithInvalidUtf8` и `rejectsRequestFileWithInvalidUtf8` не компилировались (метода не было), затем после добавления метода падали на нестрогом поведении. После исправления — GREEN.
-
-**Точный сценарий Reviewer воспроизведён** (синтетическая пара: `expected.title` содержит законно закодированный U+FFFD, `actual` — один байт `0xFF` в той же позиции):
-
-```sh
-./gradlew --offline test --tests '*SubmittedResultTest*' \
-  -Dverification.manifest=/tmp/utf8-probe/manifest.json \
-  -Dverification.actual=/tmp/utf8-probe/actual.json
-# было: exit 0, ложное совпадение
-# стало: exit 1,
-#   JsonException: /tmp/utf8-probe/actual.json: Invalid UTF-8: java.nio.charset.MalformedInputException: Input length = 1
-```
-
-**Мутационная проверка.** `CodingErrorAction.REPORT` заменён на `REPLACE` — упали оба новых теста UTF-8. Правка откачена.
-
-## 4. Исправление замечания 2 (попытка 3) — имя манифеста в ошибке
-
-**Причина.** `ManifestLoader.readTree` пробрасывал `JsonException` от разбора без изменений, поэтому сообщение содержало только позицию парсера.
-
-**Исправление.** `readTree` читает байты и вызывает `JsonUtil.parseStrict(bytes, path)`; ошибка чтения файла по-прежнему оборачивается отдельно.
-
-**Проверка** (манифест с содержимым `{`):
-
-```
-JsonException: /tmp/utf8-probe/broken-manifest.json: Invalid JSON: Unexpected end-of-input:
-  expected close marker for Object ... at line 1, column 2
-```
-
-**Мутационная проверка.** Возврат к `JsonUtil.parse(new String(...))` без префикса — упал тест `rejectsMalformedManifestAndNamesTheFile`. Правка откачена.
-
-## 5. Исправление замечания 2 попытки 1 — читается ровно один JSON-документ
-
-**Причина.** `ObjectMapper.readTree(String)` читает первое значение и не сообщает об оставшемся хвосте. Валидный массив с дописанным ` {}` проходил как совпадение.
-
-**Исправление.** `JsonUtil.parse` работает через `createParser` и после чтения значения проверяет `parser.nextToken() != null`; пустой документ отвергается отдельно. Диагностика использует `getOriginalMessage()` и `JsonLocation`.
-
-`ReferencePairLoader.parse(byte[], Path)` оборачивает разбор и добавляет префикс пути к файлу, поэтому синтаксические ошибки и повторы имён теперь несут тот же источник, что и ошибки формы.
-
-**TDD.** Сначала RED:
-
-- `JsonUtilTest.rejectsTrailingContentAfterTheDocument` — FAILED, `rejectsEmptyDocument` — FAILED;
-- `ReferenceScenarioTest.rejectsActualFileWithTrailingContent`, `rejectsMalformedActualFileAndNamesTheSource`, `rejectsActualFileWithDuplicateFieldName` — FAILED (3 падения).
-
-После исправления — GREEN.
-
-## 6. Исправление замечания 1 попытки 1 — ложный UP-TO-DATE
-
-**Причина.** Путь передавался через system property; содержимое внешнего файла не входило в snapshot входов задачи, поэтому Gradle считал `:test` актуальным.
-
-**Исправление в `build.gradle`:**
-
-```groovy
-['verification.manifest', 'verification.actual'].each { name ->
-    String value = System.getProperty(name)
-    if (value) {
-        systemProperty name, value
-        inputs.file(value).withPropertyName(name).optional()
+private static int requireInt(JsonNode node, String field, String path) {
+    JsonNode value = require(node, field, path);
+    if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+        throw new JsonException(path + "." + field + ": expected INTEGER, was " + value.getNodeType());
     }
-}
-if (System.getProperty('verification.actual')) {
-    outputs.upToDateWhen { false }
+    return value.intValue();
 }
 ```
 
-Сделаны оба действия, которые допускал Reviewer: содержимое зарегистрировано как вход, и повторный запуск при подставленном файле обязателен.
+Добавлены также `requireText`, `requireObject` и проверка корня. Покрытие полей:
 
-**Регрессионный сценарий с тем же путём (воспроизводимый):**
+| Поле | Проверка типа |
+| --- | --- |
+| корень манифеста | `isObject()`, иначе `$: manifest must be a JSON object, was …` |
+| `scenario`, `sqlCall` | `requireText` |
+| `vLang` | `requireInt` (целое, в диапазоне `int`) |
+| `request.path`, `request.sha256`, `expected.path`, `expected.sha256` | `requireText` + `requireObject` на родителе |
+| `source.origin`, `source.boundaries`, `source.openQuestions` | `requireText` + `requireObject` на родителе |
+| `expectedCounts.objects`, `uniqueKeyOrig`, `detailRows` | `requireInt` + `requireObject` на родителе |
+| `inputs` | обязательный массив; каждый элемент — объект, поля `path` / `sha256` / `role` через `requireText` |
+
+Диагностика ошибок формы дополнительно получает префикс `Invalid manifest <путь>: ` (существующая обёртка `load`), поэтому сообщение всегда содержит и файл, и поле.
+
+### TDD
+
+**RED.** Сначала написаны 6 тестов в `ManifestLoaderTest`; прогон до реализации:
+
+```
+./gradlew --offline test --tests '*ManifestLoaderTest*'
+→ BUILD FAILED, 10 tests completed, 6 failed
+  rejectsManifestWithObjectInsteadOfIntegerVLang  FAILED
+  rejectsManifestWithTextualVLang                 FAILED
+  rejectsManifestWithNonIntegerExpectedCount      FAILED
+  rejectsManifestWithNonTextualScenario           FAILED
+  rejectsManifestWithNonObjectInputEntry          FAILED
+  rejectsManifestWithNonObjectRoot                FAILED
+```
+
+**GREEN.** После реализации: `BUILD SUCCESSFUL`, 10 тестов в классе, 0 падений.
+
+### Точный сценарий Reviewer воспроизведён
+
+Манифест скопирован в `/tmp`, единственное смысловое изменение — `"vLang": 0` → `"vLang": {"invalid": true}`; фактический ответ — побайтовая копия эталона:
 
 ```sh
-export JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5
-cp reference/expected-results/result.json /tmp/rework-check.json
-./gradlew --offline test --tests '*SubmittedResultTest*' -Dverification.actual=/tmp/rework-check.json
-# → exit 0, BUILD SUCCESSFUL
-
-# числовая мутация того же файла: первый "total": 445000 → 445000.01
-./gradlew --offline test --tests '*SubmittedResultTest*' -Dverification.actual=/tmp/rework-check.json
-# → exit 1, :test FAILED, диагностика $[0].total : number differs: expected 445000 but was 445000.01
+cp src/test/resources/manifests/TASK-001-first-call.json /tmp/rework4-probe/manifest.json
+cp reference/expected-results/result.json            /tmp/rework4-probe/actual.json
+sed -i 's/"vLang": 0/"vLang": {"invalid": true}/' /tmp/rework4-probe/manifest.json
+./gradlew --offline test --tests '*SubmittedResultTest*' \
+  -Dverification.manifest=/tmp/rework4-probe/manifest.json \
+  -Dverification.actual=/tmp/rework4-probe/actual.json
+# было (attempt 3): exit 0, ложный успех
+# стало:            exit 1, :test FAILED
 ```
 
-Второй вызов выполнен **без** `--rerun-tasks` и дал `:test FAILED`, а не `UP-TO-DATE`. До исправления тот же вызов возвращал exit 0.
+Сообщение из JUnit XML:
 
-Дополнительно закреплено на уровне кода: `ReferenceScenarioTest.rereadsFileRewrittenAtTheSamePath` — файл читается дважды по одному пути, второе чтение обязано увидеть мутацию.
+```
+com.sba.routeengine.verification.JsonException: Invalid manifest /tmp/rework4-probe/manifest.json:
+  $.vLang: expected INTEGER, was OBJECT
+```
 
-Инкрементальность без внешнего файла сохранена: повторный `./gradlew --offline test` без свойств даёт `:test UP-TO-DATE` (входы не менялись) — это корректно и не является ослаблением проверки.
+Контрольный прогон с валидным манифестом и эквивалентным ответом — `exit 0`.
 
-## 7. Исправление замечания 4 попытки 1 — совместимость Gradle × Spring Boot
+### Мутационные проверки
 
-**Проблема.** Spring Boot 3.5 документирует поддержку Gradle 7.6.4+ / 8.4+; Gradle 9.3.1 был вне декларации.
-
-**Решение.** Wrapper переведён на **Gradle 8.12.1** — последняя версия поддерживаемой ветки 8.x. Дистрибутив подготовлен для офлайн-режима (это разрешено планом: «Офлайн-прогон выполняется после подготовки локального дистрибутива Gradle»).
-
-| Шаг | Результат |
+| Мутация | Результат |
 | --- | --- |
-| `curl https://services.gradle.org/distributions/gradle-8.12.1-bin.zip.sha256` | `8d97a97984f6cbd2b85fe4c60a743440a347544bf18818048e611f5288d46c94` |
-| `sha256sum gradle-8.12.1-bin.zip` после загрузки | совпала с официальной |
-| `./gradlew --version` | `Gradle 8.12.1`, Launcher JVM 21.0.5 Corretto |
-| `./gradlew --offline clean build` | exit 0 |
+| `requireInt` заменён на `require(node, field, path).asInt()` | `BUILD FAILED`, упали `rejectsManifestWithObjectInsteadOfIntegerVLang`, `rejectsManifestWithTextualVLang`, `rejectsManifestWithNonIntegerExpectedCount` — 3 падения. Правка откачена |
+| `requireText` заменён на `require(node, field, path).asText()` | `BUILD FAILED`, упал `rejectsManifestWithNonTextualScenario`. Правка откачена |
 
-Версии после rework: Spring Boot `3.5.11`, `io.spring.dependency-management` `1.1.7`, Gradle `8.12.1` (SHA-256 закреплён), JUnit Jupiter `5.12.2`, Jackson `2.19.4` (BOM).
+После откатов файл восстановлен из резервной копии; финальная сборка и полный прогон повторены (раздел 5).
 
-**Остаток замечания 4** — согласование отдельного объявления `jackson-databind`. Проверено, что транзитивно зависимость **не приходит**: после временного удаления строки из `build.gradle` в графе `testRuntimeClasspath` нет ни одного артефакта `jackson`. По плану («Если для этого потребуется отдельная зависимость сверх согласованного стека, запросить её утверждение») оформлен **CR-002** в `specs/TASK-001/change-request.md` с тремя вариантами и рекомендацией утвердить зависимость.
+## 3. Замечание 2 (состав поставки) — закрыто решением владельца
 
-**Решение получено.** Владелец утвердил вариант A (2026-12-03): `jackson-databind` 2.19.4 допущена как тестовая зависимость с версией из Boot BOM. Изменения в сборку не потребовались — текущее объявление уже соответствует утверждённому варианту. Границы: только test source set, версия не закрепляется вручную, при появлении `src/main` подключение пересматривается. Замечание 4 закрыто полностью.
+Reviewer перечислил в диапазоне `base..candidate` пути вне разрешённых планом: `.ai/project.md`, `.ai/backlog.md`, `README.md`, `docs/roadmap.md`, `.agents/skills/poc-next-task/`, `.koda/**`, `.kodacli/**`, `.idea/.gitignore`, а также `specs/TASK-001/status.json` и `specs/TASK-001/review.md` из переходов workflow. Состав воспроизведён командой `git diff --name-status f4ba78e HEAD` — 61 файл.
 
-## 8. Замечание 3 (границы candidate) — вне полномочий Implementer
+Это правки инфраструктуры workflow и профиля проекта, внесённые не Implementer'ом и лежащие в защищённых для роли путях. Implementer не выполняет `git commit`/`reset`/`rebase`/`checkout`, поэтому был оформлен [CR-003](change-request.md#cr-003--состав-диапазона-поставки-basecandidate) с тремя вариантами.
 
-Reviewer (попытки 1 и 2) обнаружил в диапазоне `base..candidate` изменения вне разрешённых планом путей: `.ai/project.md`, `.ai/backlog.md`, `README.md`, `docs/roadmap.md`, `.agents/skills/poc-next-task/`, `.koda/`, `.kodacli/`, `.idea/.gitignore`.
+**Владелец выбрал вариант A (2026-12-04):** диапазон поставки формируется только из разрешённых путей, инфраструктурные изменения остаются в истории отдельно. Перечень разрешённых путей в `plan.md` не расширяется, хеши утверждённого SDD не меняются, код не менялся.
 
-Это правки workflow-инфраструктуры, сделанные не Implementer'ом. Implementer не выполняет `git commit`, `reset`, `checkout` или `rebase` и не может изменить состав коммита; удаление чужих файлов также выходит за границы роли. Требуется решение владельца workflow: согласовать отдельный диапазон либо явно разрешить такой состав candidate. Реализация TASK-001 от этого решения не зависит и в перечисленные пути не вносила изменений. В попытке 3 в диапазон добавлены только `src/test/java/…/{JsonUtil,ManifestLoader,ReferencePairLoader,ReferencePairLoaderTest}.java` — все в разрешённых путях.
+Implementer подготовил **манифест поставки** — точный перечень 31 пути, полученный командой:
 
-## 9. Commands, exit codes, actual results
+```sh
+git diff --name-only f4ba78ea539d256327084020b4dd9b658620aaf9 HEAD -- \
+  settings.gradle build.gradle gradlew gradlew.bat gradle/wrapper .gitignore \
+  src/test specs/TASK-001/implementation.md specs/TASK-001/change-request.md
+```
+
+| Группа | Файлов |
+| --- | --- |
+| Сборка и Wrapper: `.gitignore`, `build.gradle`, `settings.gradle`, `gradlew`, `gradlew.bat`, `gradle/wrapper/**` | 7 |
+| Код и тесты harness: `src/test/java/com/sba/routeengine/verification/*.java` | 17 |
+| Манифесты и негативные фикстуры: `src/test/resources/manifests/*.json` | 5 |
+| Отчёты задачи: `specs/TASK-001/{implementation,change-request}.md` | 2 |
+| **Итого** | **31** |
+
+Вне поставки остаются 29 путей: `.ai/project.md`, `.ai/backlog.md`, `README.md`, `docs/roadmap.md`, `.agents/skills/poc-next-task/SKILL.md`, `.koda/**` (24), `.kodacli/commands/**` (2), `.idea/.gitignore`, `specs/TASK-001/status.json`, `specs/TASK-001/review.md`. Полный перечень и команды самопроверки приведены в [CR-003](change-request.md#манифест-поставки-task-001).
+
+Состав коммита формирует владелец: `git commit` и подобные операции роли Implementer запрещены. Изменений в защищённых путях Implementer не вносил; реализация от решения не зависела и правок не потребовала.
+
+## 4. Созданные и изменённые файлы (попытка 4)
+
+| Файл | Изменение |
+| --- | --- |
+| `src/test/java/…/ManifestLoader.java` | Типизированные аксессоры `requireObject` / `requireText` / `requireInt`, проверка корня и элементов `inputs`, JSON-путь поля в диагностике |
+| `src/test/java/…/ManifestLoaderTest.java` | +6 тестов на типы обязательных полей; `@TempDir` и помощник `mutated(...)` для копий манифеста |
+| `specs/TASK-001/change-request.md` | CR-003 о составе диапазона поставки и фиксация решения владельца (вариант A) с манифестом поставки |
+| `specs/TASK-001/implementation.md` | Этот отчёт |
+
+Не изменялись: `reference/**`, `build.gradle`, `gradlew*`, `gradle/wrapper/**`, `.gitignore`, остальные `src/test/**`, утверждённый SDD, защищённые пути.
+
+## 5. Команды, exit codes, фактический результат
+
+Все команды выполнены из корня с `JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5` и `PATH=$JAVA_HOME/bin:$PATH`. Для команд с конвейером приведён exit код Gradle (`PIPESTATUS[0]`), а не `tail`.
 
 | # | Команда | Exit | Результат |
 | --- | --- | --- | --- |
 | 1 | `python3 scripts/workflow.py check TASK-001` | 0 | `REWORK_REQUIRED` |
-| 2 | `curl -sSL …/gradle-8.12.1-bin.zip.sha256` | 0 | официальная SHA-256 получена |
-| 3 | `sha256sum gradle-8.12.1-bin.zip` | 0 | совпала с официальной |
-| 4 | `./gradlew --version` | 0 | `Gradle 8.12.1` |
-| 5 | `./gradlew wrapper --gradle-version 8.12.1 --distribution-type bin --gradle-distribution-sha256-sum …` | 0 | `BUILD SUCCESSFUL`, jar и скрипты обновлены |
-| 6 | `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL`, 6 tasks executed |
-| 7 | `./gradlew --offline test --rerun-tasks` | 0 | **55 тестов** (на момент попытки 2), 0 failures, 0 errors, 0 skipped (7 классов) |
-| 8 | `./gradlew --offline -q dependencies --configuration testRuntimeClasspath` | 0 | `jackson-databind -> 2.19.4` (BOM) |
-| 9 | тот же граф без строки jackson в `build.gradle` | 0 | ни одного артефакта `jackson` — транзитивно не приходит |
-| 10 | Сценарий Reviewer: run 1 (копия эталона) | 0 | `BUILD SUCCESSFUL` |
-| 11 | Сценарий Reviewer: run 2 (мутация по тому же пути, без `--rerun-tasks`) | 1 | `:test FAILED`, `$[0].total : number differs: expected 445000 but was 445000.01` |
-| 12 | `./gradlew --offline test` повторно без свойств | 0 | `:test UP-TO-DATE` (корректно: входы не менялись) |
-| 13 | `./gradlew --offline test --tests '*JsonUtilTest*' --rerun-tasks --info` | 0 | `Command: /home/maxim/.jdks/corretto-21.0.5/bin/java` |
-| 14 | `sha256sum` четырёх файлов `reference/` | 0 | все совпали с манифестом |
-| 15 | `git diff --check` | 2 | 2 предупреждения trailing whitespace в `gradlew.bat` (строки 73, 77) — CRLF обязателен для Windows-скрипта |
-| 16 | `git -c core.whitespace=cr-at-eol diff --check` | 0 | чисто |
-| 17 | `git status --porcelain -- reference/` | 0 | пусто — эталоны не изменены |
-| 18 | `git status --porcelain` | 0 | Только разрешённые пути: `.gitignore`, `build.gradle`, `gradle/wrapper/gradle-wrapper.{jar,properties}`, `gradlew`, `gradlew.bat`, `src/test/java/…/{JsonUtil,JsonUtilTest,ReferencePairLoader,ReferenceScenarioTest}`, `specs/TASK-001/{change-request,implementation}.md`. `reference/` отсутствует — эталоны не изменены. `.idea/` исключён через `.gitignore` |
-| 19 | `./gradlew --offline clean build` после фиксации решения по CR-002 | 0 | `BUILD SUCCESSFUL`; 55 тестов (на момент попытки 2), 0 failures. Изменение затронуло только `specs/TASK-001/*.md`, код не менялся |
+| 2 | `git log --oneline -8`, `git rev-parse HEAD` | 0 | HEAD `db7b798`, candidate `05bda5b` |
+| 3 | `./gradlew --offline test --tests '*ManifestLoaderTest*'` до реализации | 1 | RED: `10 tests completed, 6 failed` |
+| 4 | `./gradlew --offline test --tests '*ManifestLoaderTest*'` после реализации | 0 | `BUILD SUCCESSFUL`, 10 тестов, 0 падений |
+| 5 | Сценарий Reviewer: `vLang` как объект, внешний манифест + эталонный ответ | 1 | `JsonException: Invalid manifest /tmp/rework4-probe/manifest.json: $.vLang: expected INTEGER, was OBJECT` |
+| 6 | Контроль: валидный манифест + побайтовая копия эталона | 0 | `BUILD SUCCESSFUL` |
+| 7 | `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL`, 6 tasks executed |
+| 8 | `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL` |
+| 9 | Подсчёт по `build/test-results/test/*.xml` (Python) | 0 | 7 наборов, **64 теста**, 0 failures, 0 errors, 0 skipped |
+| 10 | Мутация `requireInt` → `asInt()` | 1 | 3 падения; правка откачена |
+| 11 | Мутация `requireText` → `asText()` | 1 | 1 падение; правка откачена |
+| 12 | `./gradlew --offline clean build` после откатов | 0 | `BUILD SUCCESSFUL`, 6 tasks executed |
+| 13 | `./gradlew --offline test --rerun-tasks` после откатов | 0 | `BUILD SUCCESSFUL`, 64 теста, 0 падений |
+| 14 | `sha256sum` четырёх файлов `reference/` | 0 | все четыре хэша совпали с манифестом |
+| 15 | `git status --porcelain -- reference/` | 0 | пусто — эталоны не изменены |
+| 16 | `git diff --check` | 0 | чисто |
+| 17 | `git diff --name-status f4ba78e 05bda5b` | 0 | 61 файл; состав вне плана — раздел 3 и CR-003 |
+| 18 | `git diff --name-only f4ba78e HEAD -- settings.gradle build.gradle gradlew gradlew.bat gradle/wrapper .gitignore src/test specs/TASK-001/implementation.md specs/TASK-001/change-request.md` | 0 | ровно **31** файл — манифест поставки совпал с перечнем CR-003 |
+| 19 | `git diff --name-only f4ba78e HEAD \| grep -vxF -f /tmp/ship-committed.txt` | 0 | 29 путей вне поставки — только инфраструктура и переходы workflow |
 
-### Попытка 3 (текущая)
-
-| # | Команда | Exit | Результат |
-| --- | --- | --- | --- |
-| 20 | `python3 scripts/workflow.py check TASK-001` | 0 | `REWORK_REQUIRED` |
-| 21 | `./gradlew --offline test --tests '*ReferencePairLoaderTest*'` до реализации | ≠0 | RED: `cannot find symbol: parseStrict` |
-| 22 | `./gradlew --offline test` после реализации | 0 | `BUILD SUCCESSFUL` — GREEN |
-| 23 | Подстановка: invalid UTF-8 в actual (сценарий Reviewer) | 1 | `JsonException: /tmp/utf8-probe/actual.json: Invalid UTF-8: java.nio.charset.MalformedInputException: Input length = 1`. До исправления было exit 0 |
-| 24 | Подстановка: манифест с содержимым `{` | 1 | `JsonException: /tmp/utf8-probe/broken-manifest.json: Invalid JSON: Unexpected end-of-input … at line 1, column 2` — имя файла присутствует |
-| 25 | Мутация `CodingErrorAction.REPORT` → `REPLACE` | ≠0 | Упали `rejectsActualFileWithInvalidUtf8` и `rejectsRequestFileWithInvalidUtf8`; правка откачена |
-| 26 | Мутация: `ManifestLoader` без `parseStrict` | ≠0 | Упал `rejectsMalformedManifestAndNamesTheFile`; правка откачена |
-| 27 | `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL`, 6 tasks executed |
-| 28 | `./gradlew --offline test --rerun-tasks` | 0 | **58 тестов**, 0 failures, 0 errors, 0 skipped (7 классов) |
-| 29 | Регрессия подстановок Reviewer (7 сценариев) | — | эквивалент — PASS(0); сумма +0.01, хвост, повтор имени, неверный `detail`, отсутствующий файл, invalid UTF-8 — все FAIL(1), как ожидалось |
-| 30 | `sha256sum` четырёх файлов `reference/` | 0 | все совпали с манифестом |
-| 31 | `git status --porcelain -- reference/` | 0 | пусто — эталоны не изменены |
-| 32 | `git diff --check` | 0 | чисто (CRLF `gradlew.bat` уже в коммите) |
-| 33 | `git -c core.whitespace=cr-at-eol diff --check` | 0 | чисто |
-| 34 | `grep -rn "new String(\|readString(\|readAllBytes(" src/test/java/` | 0 | нестрогих чтений в загрузчиках не осталось: `readAllBytes` → `parseStrict`; `readString` только в тестовых fixtures |
-| 35 | Независимые пробы `Comparator` (35 случаев, клиент вне JUnit) | 0 | `ALL PROBES PASSED` — см. раздел 9.1 |
-
-### 9.1 Дополнительный аудит компаратора
-
-Reviewer дважды обнаружил ложные совпадения, поэтому остальные компоненты проверены на дефекты того же класса независимо от JUnit. Проба — отдельный Java-клиент, скомпилированный против тестового classpath и вызывающий `JsonUtil.parse` + `Comparator.compare` напрямую; 35 случаев с заранее известным ожиданием.
-
-| Группа | Проверено | Результат |
-| --- | --- | --- |
-| Точные числа | `1.0` = `1.00`, `1e2` = `100`, `0` = `0.0`; `441000` ≠ `441000.01`; `12345678901234567890.0000001` ≠ `…0000002` и = `…00000010` | все ожидаемые |
-| Числовые строки | `"441000"` ≠ `441000` (type differs) | ожидаемо |
-| Значения отсутствия | null ≠ отсутствие, null ≠ `0`, null ≠ `""`, `""` ≠ `0`, `0` ≠ `-1`, отсутствие ≠ `0`, null = null | все ожидаемые |
-| Логические | `true` ≠ `1`, `true` ≠ `"true"`, `false` ≠ `0` | все ожидаемые |
-| Объекты | порядок полей незначим, лишнее поле в любой стороне различается, вложенный порядок незначим | все ожидаемые |
-| Массивы | порядок значим, кратность значима, усечение различается, пустые совпадают, пустой ≠ непустой | все ожидаемые |
-| Строки | регистр значим, кириллица сравнивается точно, U+FFFD ≠ `?` | все ожидаемые |
-| Корень | array ≠ object, number ≠ string | все ожидаемые |
-
-Ложных совпадений не выявлено: `Comparator` сравнивает числа через `BigDecimal.compareTo`, различает типы до сравнения значений и обходит массивы по индексам до `Math.max` длин. Пробы — временный артефакт в `build/probe/`, в репозиторий не входят и удаляются при `clean`.
-
-Известный пробел, не являющийся дефектом: `Harness` проверяет SHA-256 только `request` и `expected`. Хеши `inputs` (снимок дерева, SQL-определение) фиксируются манифестом и сверяются Reviewer'ом вручную (`sha256sum`), но самим harness не проверяются — план требует проверки «хэшей эталонных файлов» пары, и это выполнено. Расширение на `inputs` не делалось, чтобы не выходить за scope задачи.
-
-Распределение тестов (попытка 3):
+### Распределение тестов (попытка 4)
 
 ```
-12  ComparatorTest            (baseline)
- 6  JsonUtilTest              (3 baseline + 3 из попытки 2)
- 4  ManifestLoaderTest        (2 baseline + 2 из попытки 1)
- 6  ReferencePairLoaderTest   (3 baseline + 3 новых в попытке 3)
-21  ReferenceScenarioTest     (18 из попытки 1 + 3 из попытки 2)
- 8  RequestContractTest       (из попытки 1)
- 1  SubmittedResultTest       (из попытки 1)
-58  итого, 0 failures / 0 errors / 0 skipped
+12  ComparatorTest
+ 6  JsonUtilTest
+10  ManifestLoaderTest        (4 baseline + 6 новых в попытке 4)
+ 6  ReferencePairLoaderTest
+21  ReferenceScenarioTest
+ 8  RequestContractTest
+ 1  SubmittedResultTest
+64  итого, 0 failures / 0 errors / 0 skipped
 ```
 
-## 10. AC evidence
+## 6. Результаты по acceptance criteria
 
 | AC | Результат | Доказательство |
 | --- | --- | --- |
-| AC-001 | **PASS** | Офлайн-сборка и тесты на Corretto 21.0.5 (команды 27, 28). Gradle 8.12.1 — документированно поддерживаемая ветка для Spring Boot 3.5, SHA-256 дистрибутива закреплена и сверена. Состав зависимостей: `spring-boot-starter-test` + утверждённая `jackson-databind` (CR-002, вариант A) |
-| AC-002 | **PASS** | Хеши четырёх файлов совпали (команда 30); `reference/` не изменён (команда 31); 254 / 254 / 738 подтверждены независимым парсером |
-| AC-003 | **PASS** | Эквивалентный внешний файл принят (команда 29). Отвергаются: хвост после документа, пустой документ, неверный корневой тип, неверный `detail`, повтор имени поля, отсутствующий файл, **невалидный UTF-8** (команда 23). Все ошибки содержат путь источника — включая синтаксические ошибки actual-файла и **манифеста** (команда 24). Изменённый файл по прежнему пути обнаруживается без `--rerun-tasks` |
-| AC-004 | **PASS** | Мутации денег, срока и даты обнаруживаются; `$[0].total` в диагностике. Точная десятичная арифметика и различение null / отсутствия / 0 / строки / -1 покрыты тестами |
-| AC-005 | **PASS** | Мутации состава, кратности и порядка обнаруживаются; совпадающие повторы проходят |
-| AC-006 | **PASS** | Манифест и отчёт разделяют покрытие сохранённой выдачи и воспроизводимость SQL; синтетические примеры помечены (раздел 12) |
+| AC-001 | **PASS** | Офлайн-сборка exit 0 и полный прогон 64 теста, 0 падений (команды 7–9, 12–13). Конфигурация сборки, Wrapper 8.12.1 и состав зависимостей не менялись в этой попытке |
+| AC-002 | **PASS** | Хэши четырёх файлов `reference/` совпали (команда 14); `reference/` не изменён (команда 15); 254 объекта / 254 ключа / 738 деталей проверяются штатными тестами |
+| AC-003 | **PASS** | Эквивалентный внешний JSON принимается (команда 6). Отвергаются: отсутствующий файл, невалидный UTF-8, хвост документа, пустой документ, неверный корневой тип, повтор имени поля, неверный тип `detail`, **неверный тип обязательных полей манифеста** — `vLang` объектом или строкой, счётчик строкой, текстовое поле числом, элемент `inputs` не объектом, корень не объектом (команды 3, 5; тесты `ManifestLoaderTest`). Все диагностики содержат путь файла и поле |
+| AC-004 | **PASS** | Тесты мутаций денег, срока, даты и отсутствующих значений без изменений; `ComparatorTest` и пробы точной десятичной арифметики зелёные |
+| AC-005 | **PASS** | Тесты состава, кратности и порядка без изменений; пути к различиям проверяются |
+| AC-006 | **PASS** | Манифест и отчёт разделяют покрытие сохранённой выдачи и воспроизводимость SQL; синтетические примеры помечены (раздел 7) |
 
-## 11. Отклонения от плана
+Изменение этой попытки касается только загрузчика манифеста, поэтому AC-002, AC-004, AC-005 и AC-006 подтверждаются повторным прогоном, а AC-003 — новыми тестами и сценарием Reviewer.
+
+## 7. Пометка синтетических примеров
+
+- **Реальные данные:** `referenceMatchesItself`, `reformattedReferenceStillMatches`, `rereadsFileRewrittenAtTheSamePath` (первая половина), `SubmittedResultTest` без свойств, `ManifestLoaderTest.loadsManifestWithSqlCallAndSourceBoundaries`, `recordsProvenanceOfEverySqlInput`.
+- **Синтетические мутации сохранённого манифеста (в `@TempDir`, попытка 4):** `rejectsManifestWithObjectInsteadOfIntegerVLang`, `rejectsManifestWithTextualVLang`, `rejectsManifestWithNonIntegerExpectedCount`, `rejectsManifestWithNonTextualScenario`, `rejectsManifestWithNonObjectInputEntry`, `rejectsManifestWithNonObjectRoot`. Исходный манифест копируется и меняется одной текстовой подстановкой; файл в `src/test/resources/` не изменяется.
+- **Синтетические мутации сохранённой выдачи** (в `build/reference-mutations/` и `@TempDir`): тесты денег, сроков, дат, состава, кратности, порядка, хвоста, пустого документа, ошибок формы, невалидного UTF-8, повреждённого манифеста.
+- **Синтетические малые примеры:** весь `ComparatorTest`, `JsonUtilTest`.
+- **Негативные манифесты в ресурсах:** `invalid-missing-field.json`, `invalid-missing-inputs.json`, `tampered-hash.json`, `missing-file.json`.
+
+## 8. Отклонения от плана
 
 | # | Отклонение | Обоснование | Влияние |
 | --- | --- | --- | --- |
-| 1 | Gradle понижен с 9.3.1 до 8.12.1 | Требование Reviewer: документированно поддерживаемое сочетание. План разрешает подготовку локального дистрибутива для офлайн-прогона | `gradlew`, `gradlew.bat`, `gradle/wrapper/**` перегенерированы; все команды в плане остались применимы |
-| 2 | Дистрибутив Gradle 8.12.1 загружен в локальный кэш Wrapper | Офлайн-кэш содержал только `.part` (незавершённая загрузка); без дистрибутива офлайн-сборка невозможна | Локальная среда подготовки; в репозиторий попадает только `distributionUrl` + SHA-256 |
-| 3 | Зависимость `jackson-databind` объявлена явно | Транзитивно не приходит; требуется для AC-003 / AC-004 | Утверждена владельцем по CR-002 (вариант A) |
-| 4 | `outputs.upToDateWhen { false }` при заданном `verification.actual` | Отключает инкрементальность только для режима подстановки внешнего файла | Обычный прогон остаётся инкрементальным |
-| 5 | Чтение файлов переведено на `Files.readAllBytes` + строгое декодирование вместо `Files.readString` / `new String(bytes, UTF_8)` | `Files.readString` бросает `MalformedInputException`, но `new String` — нет; единый путь нужен, чтобы и ошибка декодирования, и ошибка разбора содержали путь файла | Все загрузчики используют `JsonUtil.parseStrict`; поведение на валидном UTF-8 не изменилось |
+| 1 | Gradle 8.12.1 вместо 9.3.1 (попытка 2) | Документированно поддерживаемое сочетание с Spring Boot 3.5 | Wrapper перегенерирован, SHA-256 закреплена |
+| 2 | Явное объявление `jackson-databind` | Транзитивно не приходит; нужно для AC-003 / AC-004 | Утверждено владельцем (CR-002, вариант A) |
+| 3 | `outputs.upToDateWhen { false }` при заданном `verification.actual` | Устраняет ложный `UP-TO-DATE` при подстановке | Только режим подстановки |
+| 4 | Строгое UTF-8-декодирование вместо `Files.readString` (попытка 3) | Единый путь для ошибок декодирования и разбора с путём файла | Все загрузчики через `JsonUtil.parseStrict` |
+| 5 | Строгая проверка типов всех обязательных полей манифеста, а не только `vLang` и счётчиков (попытка 4) | Reviewer указал тот же класс дефекта у счётчиков; лояльные аксессоры давали молчаливое `""`/`0` и в остальных обязательных полях | Только `ManifestLoader`; валидные манифесты читаются как прежде |
 
-## 12. Пометка синтетических примеров
+## 9. Известные ограничения
 
-- **Реальные данные:** `referenceMatchesItself`, `reformattedReferenceStillMatches`, `rereadsFileRewrittenAtTheSamePath` (первая половина), `SubmittedResultTest` без свойств.
-- **Синтетические мутации от сохранённой выдачи** (пишутся в `build/reference-mutations/` и `@TempDir`): тесты мутаций денег, сроков, дат, состава, кратности, порядка, хвоста, пустого документа, ошибок формы, невалидного UTF-8, повреждённого манифеста.
-- **Синтетические малые примеры:** весь `ComparatorTest`, `JsonUtilTest`.
-- **Негативные манифесты:** `invalid-missing-field.json`, `invalid-missing-inputs.json`, `tampered-hash.json`, `missing-file.json`, а также создаваемый в `@TempDir` `broken-manifest.json`.
+1. `git diff --check` на полном диапазоне `base..candidate` даёт предупреждения из-за CRLF в `gradlew.bat` (обязательно для Windows-скрипта); в рабочем дереве проверка чистая, с `core.whitespace=cr-at-eol` — тоже.
+2. Инкрементальность `:test` намеренно отключена при подстановке внешнего файла — плата за отсутствие ложных успехов.
+3. Дистрибутив Gradle 8.12.1 должен быть подготовлен локально для офлайн-сборки.
+4. Порядок элементов сравнивается строго по требованию спецификации; гарантия SQL-порядка не доказана.
+5. `jackson-databind` утверждена только для test source set.
+6. Harness проверяет SHA-256 только `request` и `expected`; хэши `inputs` фиксируются манифестом и сверяются вручную. Расширение не делалось, чтобы не выходить за scope.
+7. Проверка типов покрывает обязательные поля манифеста; необязательное поле `description` не валидируется.
+8. Сборка проверена на Linux с локально подготовленными кэшами; запуск Windows Wrapper не выполнялся.
 
-## 13. Известные ограничения
-
-1. `git diff --check` без опций возвращал 2 из-за CRLF в `gradlew.bat`; после коммита попытки 2 проверка в рабочем дереве чистая, но на полном диапазоне `base..candidate` предупреждения сохранятся — с `core.whitespace=cr-at-eol` проверка чистая.
-2. Инкрементальность `:test` намеренно отключена при подстановке внешнего файла; это осознанная плата за отсутствие ложных успехов.
-3. Дистрибутив Gradle 8.12.1 теперь обязателен для офлайн-сборки; на другой машине его нужно подготовить тем же способом.
-4. Порядок элементов массива сравнивается строго по требованию спецификации; гарантия SQL-порядка не доказана (см. раздел 14).
-5. `jackson-databind` утверждена только для test source set; при появлении `src/main` подключение пересматривается.
-6. Строгая UTF-8-проверка применяется к файлам, читаемым harness (request, expected, actual, манифест). Тестовые fixtures внутри JUnit по-прежнему пишутся через `Files.writeString`, что для них достаточно.
-7. `CharsetDecoder` создаётся на каждый вызов; для объёмов TASK-001 (файл 1.4 МБ) это не является узким местом и не оптимизировалось.
-
-## 14. Нерешённые вопросы
+## 10. Нерешённые вопросы
 
 | Вопрос | Кому | Что нужно |
 | --- | --- | --- |
-| Состав candidate вне разрешённых путей (`.ai/project.md`, `.ai/backlog.md`, `README.md`, `docs/roadmap.md`, `.agents/skills/poc-next-task/`, `.koda/`, `.kodacli/`, `.idea/.gitignore`) | Владелец workflow | Согласовать отдельный диапазон либо разрешить состав |
+| Формирование коммита поставки по манифесту CR-003 | Владелец workflow | Сформировать диапазон из 31 пути (см. [CR-003](change-request.md#манифест-поставки-task-001)); Git-операции вне роли Implementer |
 | Происхождение снимка `prc_rate_tree` | Владелец | Метаданные создания CSV |
 | Дата и часовой пояс SQL-прогона | Владелец | Фактические значения |
 | Пустая выдача, другие режимы клиента, равные ранги, отсутствующие операции | Владелец | Дополнительные пары «запрос + результат» |
 | Гарантия SQL-порядка между запусками | Владелец / Architect | Подтверждение или правило |
 
-## 15. Outcome
+## 11. Outcome
 
-**COMPLETED** — все замечания, назначенные Implementer'у в обоих раундах ревью, закрыты.
+**Реализация завершена; оба блокирующих замечания review attempt 3 закрыты.**
 
-Попытка 3 (review attempt 2):
-
-1. **Замечание 1, блокирующий** (нестрогая UTF-8-декодировка, ложное совпадение при байте `0xFF`) — исправлено строгим `CharsetDecoder` с `CodingErrorAction.REPORT`; точный сценарий Reviewer воспроизведён (exit 0 → exit 1 с именем файла), покрыт двумя тестами и мутационной проверкой.
-2. **Замечание 2, значимый** (ошибка манифеста без имени файла) — исправлено переводом `ManifestLoader.readTree` на `parseStrict`; покрыто тестом и мутационной проверкой.
-
-Попытка 2 (review attempt 1):
-
-3. **Замечание 1** (ложный UP-TO-DATE) — исправлено регистрацией входов задачи и обязательным повтором при подставленном файле; подтверждено Reviewer'ом (AC-004 PASS).
-4. **Замечание 2** (хвост JSON, потеря пути источника для actual) — исправлено.
-5. **Замечание 4** (совместимость и зависимость) — закрыто: Gradle 8.12.1, `jackson-databind` утверждена (CR-002, вариант A).
-
-AC-001…AC-006 подтверждены: **58 тестов**, 0 падений, офлайн-сборка exit 0, регрессия всех 7 подстановок Reviewer даёт ожидаемые коды.
-
-Единственный незакрытый пункт — **замечание 3** (границы candidate), и он не является дефектом реализации: изменения `.ai/project.md`, `README.md`, `docs/roadmap.md`, skills и `.idea/` внесены не Implementer'ом и попадают в коммит, который формирует человек. Implementer не выполняет `git commit` и не может изменить состав диапазона; согласование требуется от владельца workflow.
+1. **Замечание 1 review attempt 3 (блокирующий, AC-003)** — исправлено Implementer'ом. Обязательные поля манифеста проверяются по типу до конверсии; диагностика содержит путь файла и JSON-путь поля. Точный сценарий Reviewer (`vLang` объектом) воспроизведён: было exit 0, стало exit 1 с `$.vLang: expected INTEGER, was OBJECT`. Покрыто 6 новыми тестами, RED → GREEN, две мутационные проверки ловят дефект. Всего 64 теста, 0 падений, офлайн-сборка exit 0.
+2. **Замечание 2 review attempt 3 (блокирующий, состав поставки)** — закрыто решением владельца: выбран вариант A, CR-003 переведён в APPROVED. Implementer подготовил манифест поставки из 31 разрешённого пути и проверил его командами Git; состав коммита формирует владелец. Изменений в защищённых путях Implementer не вносил, реализация правок не потребовала.
 
 Отчёт готов к независимому ревью. Повторную приёмку, независимое ревью и утверждение задачи Implementer не выполняет.
