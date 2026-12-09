@@ -45,14 +45,14 @@ public final class SearchOrchestrator {
                 seaRoots = seaBranch.join();
             } catch (CompletionException e) {
                 seaRoots = null;
-                failure = e.getCause();
+                failure = unwrap(e);
             }
             try {
                 destinationOperations = destinationBranch.join();
             } catch (CompletionException e) {
                 destinationOperations = null;
                 if (failure == null) {
-                    failure = e.getCause();
+                    failure = unwrap(e);
                 }
             }
             if (failure != null) {
@@ -80,6 +80,10 @@ public final class SearchOrchestrator {
         }
         candidates.sort(Comparator.comparing(Candidate::key));
         return List.copyOf(candidates);
+    }
+
+    private static Throwable unwrap(CompletionException failure) {
+        return failure.getCause() != null ? failure.getCause() : failure;
     }
 
     private static RuntimeException propagate(Throwable failure) {

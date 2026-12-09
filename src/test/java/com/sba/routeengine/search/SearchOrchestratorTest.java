@@ -9,6 +9,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -186,6 +187,42 @@ class SearchOrchestratorTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    void propagatesSeaCompletionExceptionWithoutCause() {
+        CompletionException failure = new CompletionException("sea branch failed", null);
+        SeaUnit broken = new SeaUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> roots(SearchRequest request, SearchParameters parameters) {
+                throw failure;
+            }
+        };
+        var orchestrator = new SearchOrchestrator(broken,
+                new RailUnit(RateSet.of(List.of())), new DropOffUnit(RateSet.of(List.of())));
+
+        CompletionException thrown = assertThrows(CompletionException.class,
+                () -> orchestrator.search(request(null), PARAMETERS));
+
+        assertSame(failure, thrown);
+    }
+
+    @Test
+    void propagatesDestinationCompletionExceptionWithoutCauseWhenSeaIsEmpty() {
+        CompletionException failure = new CompletionException("drop off branch failed", null);
+        DropOffUnit broken = new DropOffUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> atDestination(SearchRequest request, SearchParameters parameters) {
+                throw failure;
+            }
+        };
+        var orchestrator = new SearchOrchestrator(new SeaUnit(RateSet.of(List.of())),
+                new RailUnit(RateSet.of(List.of())), broken);
+
+        CompletionException thrown = assertThrows(CompletionException.class,
+                () -> orchestrator.search(request(null), PARAMETERS));
+
+        assertSame(failure, thrown);
     }
 
     @Test
