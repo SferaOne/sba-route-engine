@@ -133,6 +133,25 @@ class SocSearchOrchestratorTest {
     }
 
     @Test
+    void skipsLegSearchWhenNoRentDirectionMatches() {
+        Rate sea = SearchFixture.socSea(1).build();
+        Rate rail = SearchFixture.rail(20).build();
+        Rate otherDirection = SearchFixture.rent(30).placeTo(73).build();
+        CountingSeaUnit seaUnit = new CountingSeaUnit(RateSet.of(List.of(sea)));
+        CountingRailUnit railUnit = new CountingRailUnit(RateSet.of(List.of(rail)));
+
+        assertEquals(List.of(), new SocSearchOrchestrator(seaUnit, railUnit,
+                new RentUnit(RateSet.of(List.of(otherDirection)))).search(request(), parameters()));
+        assertEquals(0, seaUnit.calls);
+        assertEquals(0, railUnit.calls);
+
+        assertEquals(List.of(), new SocSearchOrchestrator(seaUnit, railUnit,
+                new RentUnit(RateSet.of(List.of()))).search(request(), parameters()));
+        assertEquals(0, seaUnit.calls);
+        assertEquals(0, railUnit.calls);
+    }
+
+    @Test
     void propagatesRootFailureUnchanged() {
         CompletionException failure = new CompletionException("soc sea failed", null);
         SeaUnit broken = new SeaUnit(RateSet.of(List.of())) {
@@ -143,7 +162,8 @@ class SocSearchOrchestratorTest {
             }
         };
         SocSearchOrchestrator search = new SocSearchOrchestrator(broken,
-                new RailUnit(RateSet.of(List.of())), new RentUnit(RateSet.of(List.of())));
+                new RailUnit(RateSet.of(List.of())),
+                new RentUnit(RateSet.of(List.of(SearchFixture.rent(30).build()))));
 
         CompletionException thrown = assertThrows(CompletionException.class,
                 () -> search.search(request(), parameters()));
@@ -163,6 +183,36 @@ class SocSearchOrchestratorTest {
             List<Rate> rent) {
         return new SocSearchOrchestrator(new SeaUnit(RateSet.of(sea)),
                 new RailUnit(RateSet.of(rail)), new RentUnit(RateSet.of(rent)));
+    }
+
+    private static final class CountingSeaUnit extends SeaUnit {
+        private int calls;
+
+        CountingSeaUnit(RateSet rates) {
+            super(rates);
+        }
+
+        @Override
+        public List<Rate> roots(int deliveryType, SearchRequest request,
+                SearchParameters parameters) {
+            calls++;
+            return super.roots(deliveryType, request, parameters);
+        }
+    }
+
+    private static final class CountingRailUnit extends RailUnit {
+        private int calls;
+
+        CountingRailUnit(RateSet rates) {
+            super(rates);
+        }
+
+        @Override
+        public List<Rate> connections(Rate sea, SearchRequest request,
+                SearchParameters parameters) {
+            calls++;
+            return super.connections(sea, request, parameters);
+        }
     }
 
     private static String md5(String value) {

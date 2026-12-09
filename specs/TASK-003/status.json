@@ -1,6 +1,6 @@
 {
   "task": "TASK-003",
-  "status": "READY_FOR_REVIEW",
+  "status": "REWORK_REQUIRED",
   "attempt": 1,
   "base": "3974d53d1ebe7d92094da052467f87bd8a75024d",
   "hashes": {

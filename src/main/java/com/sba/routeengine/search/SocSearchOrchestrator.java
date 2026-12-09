@@ -10,10 +10,11 @@ import java.util.TreeSet;
 /**
  * Search Orchestrator of the TASK-003 SOC slice.
  *
- * <p>It is a separate entry beside the TASK-002 Drop Off search. SOC Sea 995 roots are linked to
- * Rail 214 by the common joint; Rent 996 then fixes the whole-route direction and period. A pair
- * with no Rent is excluded, one Rent forms a composite result, and several matching rents raise an
- * explicit ambiguity diagnostic to the caller.
+ * <p>It is a separate entry beside the TASK-002 Drop Off search. Rent 996 for the requested base
+ * places and equipment is selected first and fixes the whole-route direction; an empty direction
+ * stops before any leg is searched. SOC Sea 995 roots are then linked to Rail 214 by the common
+ * joint. A pair with no applicable Rent is excluded, one Rent forms a composite result, and several
+ * matching rents raise an explicit ambiguity diagnostic to the caller.
  */
 public final class SocSearchOrchestrator {
 
@@ -28,10 +29,14 @@ public final class SocSearchOrchestrator {
     }
 
     public List<SocResult> search(SearchRequest request, SearchParameters parameters) {
+        List<Rate> directionRents = rent.direction(request);
+        if (directionRents.isEmpty()) {
+            return List.of();
+        }
         List<SocResult> results = new ArrayList<>();
         for (Rate seaRate : socSea.roots(Rate.SOC_SEA, request, parameters)) {
             for (Rate railRate : rail.connections(seaRate, request, parameters)) {
-                List<Rate> rents = rent.matching(seaRate, railRate);
+                List<Rate> rents = rent.matching(directionRents, seaRate, railRate);
                 if (rents.size() > 1) {
                     Set<Integer> ids = new TreeSet<>();
                     rents.forEach(rate -> ids.add(rate.id()));

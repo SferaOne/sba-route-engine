@@ -32,19 +32,35 @@ public class RentUnit {
         this.byDirection = Map.copyOf(immutable);
     }
 
-    /** All matching Rent rows for the pair; zero, one or several in source order. */
-    public List<Rate> matching(Rate sea, Rate rail) {
+    /**
+     * Static Rent candidates for the requested whole-route direction and equipment. Rent is looked
+     * up by the base places and equipment before any transport leg is searched.
+     */
+    public List<Rate> direction(SearchRequest request) {
+        return direction(request.placeFrom(), request.placeTo(), request.unitType());
+    }
+
+    /**
+     * Pair-dependent Rent applicability over the already selected direction candidates: the pair end
+     * must fall into the inclusive Rent period and the normalized alarms must agree.
+     */
+    public List<Rate> matching(List<Rate> candidates, Rate sea, Rate rail) {
         if (sea.dateTo() == null || rail.dateTo() == null) {
             return List.of();
         }
         LocalDate pairEnd = min(sea.dateTo(), rail.dateTo());
         int pairAlarm = SeaUnit.normalized(sea.isAlarm());
-        return direction(sea.placeFrom(), rail.placeTo(), sea.unitType()).stream()
+        return candidates.stream()
                 .filter(rate -> SeaUnit.normalized(rate.isAlarm()) == pairAlarm)
                 .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
                 .filter(rate -> !pairEnd.isBefore(rate.dateFrom())
                         && !pairEnd.isAfter(rate.dateTo()))
                 .toList();
+    }
+
+    /** All matching Rent rows for the pair; zero, one or several in source order. */
+    public List<Rate> matching(Rate sea, Rate rail) {
+        return matching(direction(sea.placeFrom(), rail.placeTo(), sea.unitType()), sea, rail);
     }
 
     private List<Rate> direction(int placeFrom, int placeTo, int unitType) {

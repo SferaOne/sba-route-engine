@@ -72,3 +72,38 @@ CR не требуется для приведения реализации к �
 | `javac -cp build/classes/java/main -d <tmp> <tmp>/ReviewProbe.java`, `java -cp build/classes/java/main:<tmp> ReviewProbe <tmp>` | 0 после исправления ссылки на `MissingColumns` во временной пробе. Подтверждены 121 результат, граничные и отрицательные случаи и диагностика нескольких Rent |
 | `java -cp build/classes/java/main:<tmp> ReviewProbe order` | 1. При пустом каталоге Rent и при заполненном каталоге с другим направлением получены вызовы Sea и Rail |
 | `git diff --check 3974d53..5805c7f`, `git diff --check`, `sha256sum specs/TASK-003/status.json` | 0. Ошибок пробелов нет, статус совпадает с исходным |
+
+## Предварительная проверка доработки
+
+Проверены изменения в рабочем дереве поверх `4589169`. SHA-256 вывода `git diff --binary 5805c7f -- src/ specs/TASK-003/implementation.md` — `d6fc1f1c4e627149f2eb8e227ece4d0bbda44d7ad5937381fc6f11db6780e2ff`. Хеши утверждённых `spec.md`, `plan.md` и `tasks.md` совпали. В workflow по-прежнему зарегистрирована попытка 1 с candidate `5805c7f2bb2b8546980a0d78ff240f052f8d3c1a` и статусом `REWORK_REQUIRED`. Вердикт выше относится к этому SHA. Официальное ревью доработки требует регистрации нового candidate владельцем через `submit` на чистом дереве. [Процесс подачи](../../README.md#запуск)
+
+**Замечание P2 устранено в рабочем дереве.** Оркестратор один раз отбирает Rent по базовым местам запроса, оборудованию, типу 996 и перевозчику 12254. Пустая выборка завершает запрос до вызовов Sea и Rail. Для найденных плеч та же выборка используется при проверке alarm и конца пары. Независимая инструментированная проба дала по 0 вызовов обоих плеч на пустом Rent и на Rent другого направления. Та же проба на зарегистрированном кандидате первой попытки дала по 1 вызову обоих плеч в каждом случае. [Оркестратор](../../src/main/java/com/sba/routeengine/search/SocSearchOrchestrator.java#L31) · [Каталог Rent](../../src/main/java/com/sba/routeengine/search/RentUnit.java#L39) · [Регрессионный тест](../../src/test/java/com/sba/routeengine/search/SocSearchOrchestratorTest.java#L135)
+
+| AC | Независимая перепроверка рабочего дерева |
+| --- | --- |
+| AC-001 | Повторно совпали SHA-256 источников, число строк, три контрольных ID, суммы и валюты. Java-проба подтвердила различие `NULL` и `0.00` и точное сохранение длинной десятичной суммы. Контролируемый контекст описан выше |
+| AC-002 | Подтверждён отбор Rent до поиска плеч. Прямой перебор на сырых CSV совпал со всеми 121 результатами по ключам, местам, периодам и компонентам. Повторно пройдены пробы с изменением отдельных полей и обе включительные границы Rent |
+| AC-003 | Внешний CSV-парсер подтвердил 64 152 уникальные пары и их ключи, периоды и Rent ID. У 26 904 пар Rent отсутствует, у 37 248 найден один, кратности больше единицы нет. В направлении Ningbo → Москва с оборудованием 8 найдено 119 пар с Rent и 96 соответствующих ключей в JSON |
+| AC-004 | Пара `1808393,1827511` исключена при отсутствии Rent. Синтетическая копия Rent `1787762` вызвала `SocAmbiguityException` с ID обоих плеч и операций `1787762` и `99990001` |
+| AC-005 | Офлайн-сборка и повторные прогоны дали 131, 67 и 131 тест соответственно, во всех случаях без падений, ошибок и пропусков. Совпали идентификаторы всех 64 тестов TASK-001, 43 тестов TASK-002 и 23 прежних тестов TASK-003. Добавлен тест раннего выхода. Проверка передачи ошибки Sea сохраняет `assertSame` и использует допустимое направление Rent |
+
+Защищённые пути и зависимости совпали с base. Ручная проверка по закреплённому `ponytail` и проверка границ JVM-кода подтвердили, что доработка использует существующие каталог и стык. Для отдельного `ponytail-review` и JVM-аудита утверждённых версий в реестре по-прежнему нет. CR по доработке не требуется. Границы проверки сохранённого дерева и контролируемого контекста приведены выше.
+
+### Команды повторной проверки
+
+`<tmp>` — `/tmp/task-003-recheck.dIhDi7`. Использованы Corretto 21.0.5 и Gradle 8.12.1, временный кэш Gradle первой попытки и доступ к локальным сокетам для офлайн-сборки.
+
+| Команда | Exit и результат |
+| --- | --- |
+| `python3 scripts/workflow.py check TASK-003` | 0. `REWORK_REQUIRED`, хеши SDD совпали |
+| `git diff --name-status 3974d53..5805c7f`, `git diff -- specs/TASK-003/status.json specs/TASK-003/implementation.md src/main/java src/test/java` | 0. Проверены зарегистрированный кандидат и правки рабочего дерева |
+| `git diff --exit-code 3974d53 -- reference/ ARCHITECTURE.md .ai/project.md .ai/adr/ docs/ specs/TASK-001/ specs/TASK-002/ src/test/java/com/sba/routeengine/verification src/test/resources/manifests src/test/resources/task-002 build.gradle settings.gradle gradle/ gradlew gradlew.bat specs/TASK-003/spec.md specs/TASK-003/plan.md specs/TASK-003/tasks.md` | 0. Защищённые пути совпадают |
+| `java -version`, `./gradlew --version` | 0. Corretto 21.0.5, Gradle 8.12.1 |
+| `./gradlew --offline clean build` | 0. 17 наборов, 131 тест |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.*' --rerun-tasks` | 0. 10 наборов, 67 тестов |
+| `./gradlew --offline test --rerun-tasks` | 0. 17 наборов, 131 тест |
+| `python3 -` с разбором `<tmp>/{clean-build,search,all}-xml/TEST-*.xml` через `ElementTree` | 0. Проверены состав тестов и нули `failures`, `errors`, `skipped` |
+| `python3 <tmp>/reference_probe.py` | 0. Повторно разобраны 64 152 наблюдаемые пары и вычислены 121 ожидаемый результат прямого перебора |
+| `javac -d <tmp>/classes src/main/java/com/sba/routeengine/search/*.java <tmp>/ReviewProbe.java`, `java -cp <tmp>/classes ReviewProbe <tmp>`, `java -cp <tmp>/classes ReviewProbe order` | Все 0. Проверены 121 полный результат, граничные условия, неоднозначность и ранний выход |
+| `java -cp <tmp>/attempt-1-classes ReviewProbe order` | 1. Код зарегистрированного кандидата `5805c7f` воспроизводит исходное замечание |
+| `git diff --check 3974d53..5805c7f`, `git diff --check 5805c7f`, `sha256sum specs/TASK-003/status.json` | 0. SHA-256 статуса до и после проверки совпал: `9901fb8ee38a44c1a0994ab96e96d695bb2156a9793f795f6d082e51aee189d8` |

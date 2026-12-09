@@ -1,5 +1,8 @@
 # Implementation report — TASK-003 SOC Sea + Rail + SOC Rent
 
+Attempt 2 (rework) addresses review finding P2: Rent now gates the leg search instead of being
+checked after Sea and Rail have already been searched.
+
 ## 1. Candidate changes / files
 
 Added the TASK-003 SOC slice beside the accepted TASK-002 Drop Off search. No dependency, build configuration or SQL change.
@@ -10,13 +13,13 @@ Added the TASK-003 SOC slice beside the accepted TASK-002 Drop Off search. No de
 | `src/main/java/com/sba/routeengine/search/RateCsvLoader.java` | Parses `summa`, `currency_id`, `cur_code` when the header projects them; an absent column stays `null`. Malformed amounts report file, line and field. |
 | `src/main/java/com/sba/routeengine/search/SeaUnit.java` | Added an explicit delivery-type root overload. The TASK-002 `roots(request, parameters)` delegates with type 215; SOC uses 995 with the same M-01 predicates. |
 | `src/main/java/com/sba/routeengine/search/RailUnit.java` | Split the common M-01–M-04 Sea/Rail joint from the Drop Off `place_across` binding. The existing 4-argument method keeps its exact TASK-002 behaviour; SOC uses the common joint. |
-| `src/main/java/com/sba/routeengine/search/RentUnit.java` | New Rent catalog indexed by direction. Matches type 996, transporter 12254, base places, equipment, normalized alarm and the inclusive pair-end period. |
+| `src/main/java/com/sba/routeengine/search/RentUnit.java` | New Rent catalog indexed by direction. `direction(request)` selects type 996, transporter 12254, request base places and equipment; `matching(candidates, sea, rail)` checks normalized alarm and the inclusive pair-end period over those same candidates. |
 | `src/main/java/com/sba/routeengine/search/SocResult.java` | New composite result with the three original components, pair places/interval and `MD5("socSeaId,railId")` key. |
 | `src/main/java/com/sba/routeengine/search/SocAmbiguityException.java` | New explicit diagnostic naming the pair legs and every matching Rent ID. |
-| `src/main/java/com/sba/routeengine/search/SocSearchOrchestrator.java` | New SOC entry: 995 root → common Rail joint → Rent. Zero rents exclude the pair, one builds a result, several raise the ambiguity diagnostic to the caller. |
+| `src/main/java/com/sba/routeengine/search/SocSearchOrchestrator.java` | New SOC entry: Rent direction → empty stops before legs → 995 root → common Rail joint → pair Rent check. Zero applicable rents exclude the pair, one builds a result, several raise the ambiguity diagnostic to the caller. |
 | `src/test/java/com/sba/routeengine/search/SearchFixture.java` | Test builders for SOC Sea, Rent and original money fields. |
 | `src/test/java/com/sba/routeengine/search/RentUnitTest.java` | 6 tests: direction/type/transporter/equipment/alarm, both inclusive period boundaries, later Rent start, ignored external points/`place_across`/parties, NULL dates, normalized NULL alarm. |
-| `src/test/java/com/sba/routeengine/search/SocSearchOrchestratorTest.java` | 7 tests: composite result and money, pair/Rent correlation, zero exclusion, ambiguity IDs and message, no Drop Off `place_across`, 995-only roots and build moment, unchanged error propagation. |
+| `src/test/java/com/sba/routeengine/search/SocSearchOrchestratorTest.java` | 8 tests: composite result and money, pair/Rent correlation, zero exclusion, ambiguity IDs and message, no Drop Off `place_across`, 995-only roots and build moment, no leg calls when the Rent direction is empty, unchanged error propagation with a valid Rent direction. |
 | `src/test/java/com/sba/routeengine/search/SocProjectionTest.java` | 3 tests: exact money parsing, NULL vs `0.00`, malformed sum diagnostic, baseline header without money columns. |
 | `src/test/java/com/sba/routeengine/search/SocReferenceDatasetTest.java` | 7 real-data tests: digests/control components, positive and negative control pairs, 64 152 observed pairs, Ningbo → Москва / JSON observation, request slice vs direct enumeration, documented extras. |
 | `src/test/resources/task-003/sources.json` | SOC manifest: paths, SHA-256, row counts, controlled missing values, control pairs, observed slice and request-slice expectations. |
@@ -32,13 +35,13 @@ All commands from the repository root with `JAVA_HOME=/home/maxim/.jdks/corretto
 | `java -version` | 0 | Corretto 21.0.5 (OpenJDK 21.0.5+11-LTS) |
 | `./gradlew --version` | 0 | Gradle 8.12.1; launcher JVM 21.0.5 |
 | `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 8s` |
-| `./gradlew --offline test --tests 'com.sba.routeengine.search.*' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 7s`; 10 suites, 66 tests, 0 failures, 0 errors, 0 skipped |
-| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 8s`; 17 suites, 130 tests, 0 failures, 0 errors, 0 skipped |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.*' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 6s`; 10 suites, 67 tests, 0 failures, 0 errors, 0 skipped |
+| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 8s`; 17 suites, 131 tests, 0 failures, 0 errors, 0 skipped |
 | `git diff --check` | 0 | no whitespace errors |
-| `git diff --exit-code -- reference/ ARCHITECTURE.md .ai/project.md .ai/adr/ docs/ specs/TASK-001/ specs/TASK-003/spec.md specs/TASK-003/plan.md specs/TASK-003/tasks.md build.gradle settings.gradle gradle/ gradlew gradlew.bat` | 0 | empty diff |
-| `python3 scripts/workflow.py check TASK-003` | 0 | `APPROVED` |
+| `git diff --exit-code -- reference/ ARCHITECTURE.md .ai/project.md .ai/adr/ docs/ specs/TASK-001/ specs/TASK-002/ specs/TASK-003/spec.md specs/TASK-003/plan.md specs/TASK-003/tasks.md build.gradle settings.gradle gradle/ gradlew gradlew.bat` | 0 | empty diff |
+| `python3 scripts/workflow.py check TASK-003` | 0 | `REWORK_REQUIRED`; frozen spec/plan/tasks hashes still match |
 
-JUnit XML breakdown: TASK-001 verification 7 suites / 64 tests; TASK-002 6 suites / 43 tests; TASK-003 4 suites / 23 tests. All 0 failures, 0 errors, 0 skipped.
+JUnit XML breakdown: TASK-001 verification 7 suites / 64 tests; TASK-002 6 suites / 43 tests; TASK-003 4 suites / 24 tests. All 0 failures, 0 errors, 0 skipped.
 
 Reference digests used and verified in the test:
 
@@ -72,6 +75,7 @@ Loaded logical rows: SOC Sea 60 327, Rail 16 779, SOC Rent 110 716.
 - `RentUnitTest` changes one field at a time: direction, equipment, alarm, Rent transporter, type, external points, `place_across` and commercial parties. Both inclusive period boundaries, a Rent start later than the pair start, NULL dates and normalized NULL alarm are covered.
 - `SocReferenceDatasetTest.matchesDirectEnumerationOnTheRequestSlice` compares the orchestrator with a test-local nested enumeration over the same inputs: the maps are equal, with 121 pairs.
 - `SocSearchOrchestratorTest.keepsCorrelationBetweenEachPairAndItsRent` proves the Rent is attached to its own pair, not to a Cartesian combination.
+- `SocSearchOrchestratorTest.skipsLegSearchWhenNoRentDirectionMatches` proves SOC-01 ordering: an empty Rent catalog and a Rent for another destination both return the empty result with zero Sea and zero Rail calls. Rent is selected before the legs, and the same candidates are reused for the pair alarm and pair-end check.
 
 ### AC-003 — Rent applicability and multiplicity on the observed pairs — PASS
 
@@ -85,6 +89,7 @@ Loaded logical rows: SOC Sea 60 327, Rail 16 779, SOC Rent 110 716.
 
 - A pair with no Rent is excluded in `SocSearchOrchestratorTest.excludesPairWithoutRent` and on the real negative control.
 - `SocSearchOrchestratorTest.throwsExplicitAmbiguityWithPairAndRentIds` adds a second matching Rent to a positive copy and verifies a `SocAmbiguityException` reaching the caller with leg IDs `111/222` and Rent IDs `333/444` in the message and accessors.
+- `SocSearchOrchestratorTest.propagatesRootFailureUnchanged` now supplies a valid Rent direction, so unchanged Sea error propagation is still exercised while Rent gates the search.
 
 ### AC-005 — accepted TASK-001/TASK-002 checks preserved; reproducible offline build — PASS
 
@@ -98,11 +103,11 @@ Loaded logical rows: SOC Sea 60 327, Rail 16 779, SOC Rent 110 716.
 
 1. The tree was not rebuilt. Only the 64 152 already observed pairs are compared, as required by the spec; re-running SQL and full-tree completeness are not claimed.
 2. The reconstructed Ningbo → Москва request slice yields 121 pairs: the 119 observed pairs plus `1792469,1835881` and `1792751,1835878`. Both pass the recovered CSV predicates but are absent from the saved tree, matching the approximate-reconstruction boundary documented for TASK-002. They are pinned as `knownExtraPairs` in the manifest, and every observed pair is reproduced.
-3. The orchestrator applies Rent direction through the pair direction, which is already limited to the request base places by the 995 root and the Rail destination. This is result-equivalent to a Rent-first query and is the chosen internal organisation.
+3. Rent is selected first by the request base places and equipment, and an empty direction returns before any Sea/Rail search. The found direction is the request base places, exactly the places the 995 root and Rail destination owners use, so the leg search stays limited to the same direction without a new DTO or layer.
 4. Money columns are parsed when projected and stay `null` when absent, so the accepted TASK-002 loader headers remain valid. All TASK-003 sources project `summa`, `currency_id` and `cur_code`.
 5. Out of scope, unchanged: `is_auto` / multiple-Rent materialisation and SQL `LIMIT 1` choice, currency conversion, final price, transit time, ranking, JSON API and mixed 215/995 routes.
 6. `specs/TASK-003/status.json` had a pre-existing working-tree modification (`DRAFT` → `APPROVED` with hashes); it was read-only for this work. No commit or status change was made.
 
 ## 5. Outcome
 
-**COMPLETED.** TASK-003 is implemented in the allowed paths, all approved commands pass offline, and all five acceptance criteria have executable evidence. The result is ready for human submission and independent review.
+**COMPLETED.** Attempt 2 resolves review finding P2: Rent now gates the leg search, and the Sea error-propagation test uses a valid Rent direction. TASK-003 remains implemented in the allowed paths, all approved commands pass offline, and all five acceptance criteria have executable evidence. The result is ready for human submission and independent review.
