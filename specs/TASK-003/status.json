@@ -1,11 +1,12 @@
 {
   "task": "TASK-003",
-  "status": "APPROVED",
-  "attempt": 0,
+  "status": "READY_FOR_REVIEW",
+  "attempt": 1,
   "base": "3974d53d1ebe7d92094da052467f87bd8a75024d",
   "hashes": {
     "spec.md": "830070f0432c6214b7396fa0b11a8bde05a80f1755dd5a16a9643e8271090c86",
     "plan.md": "499d1fc87b97becf742c4d94b2d253c50e051d9d1aa551d106b79673c3e5400a",
     "tasks.md": "7b09946a2aeb0e942e29454226c048e9f26781d6d43dcb2383d59c6aa0ee9c9a"
-  }
+  },
+  "candidate": "5805c7f2bb2b8546980a0d78ff240f052f8d3c1a"
 }
