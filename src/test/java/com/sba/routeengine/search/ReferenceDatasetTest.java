@@ -163,7 +163,8 @@ class ReferenceDatasetTest {
                 && rate.unitType() == request.unitType()
                 && rate.placeFrom() != rate.placeTo()
                 && rate.dateTo() != null
-                && parameters.rootEndAtOrAfterBuildMoment(rate.dateTo());
+                && !rate.dateTo().atStartOfDay(parameters.buildMoment().getZone()).toInstant()
+                        .isBefore(parameters.buildMoment().toInstant());
     }
 
     private static boolean isRail(Rate seaRate, Rate railRate) {

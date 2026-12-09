@@ -5,16 +5,19 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /**
  * Search Orchestrator of the TASK-002 slice.
  *
- * <p>It runs the Sea branch from the requested origin and the Drop Off branch from the requested
- * destination independently, then binds them through Rail. Correlated fields stay attached to the
- * Sea row while a Rail row and the Drop Off set are checked, and Drop Off operation dates are
- * applied only after the pair end is known. Branch failures are not caught: the exception reaches
- * the caller unchanged.
+ * <p>The Sea branch from the requested origin and the Drop Off branch from the requested
+ * destination start independently on Java 21 virtual threads. Both branches are awaited before
+ * Rail runs; a branch failure is rethrown unchanged. Rail binds the joint to the destination and
+ * to the {@code place_across} values of the Sea-compatible Drop Off tuples, and Drop Off operation
+ * dates are applied only after the pair end is known.
  */
 public final class SearchOrchestrator {
 
@@ -29,8 +32,33 @@ public final class SearchOrchestrator {
     }
 
     public List<Candidate> search(SearchRequest request, SearchParameters parameters) {
-        List<Rate> seaRoots = sea.roots(request, parameters);
-        List<Rate> destinationOperations = dropOff.atDestination(request, parameters);
+        List<Rate> seaRoots;
+        List<Rate> destinationOperations;
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<List<Rate>> seaBranch =
+                    CompletableFuture.supplyAsync(() -> sea.roots(request, parameters), executor);
+            CompletableFuture<List<Rate>> destinationBranch = CompletableFuture
+                    .supplyAsync(() -> dropOff.atDestination(request, parameters), executor);
+
+            Throwable failure = null;
+            try {
+                seaRoots = seaBranch.join();
+            } catch (CompletionException e) {
+                seaRoots = null;
+                failure = e.getCause();
+            }
+            try {
+                destinationOperations = destinationBranch.join();
+            } catch (CompletionException e) {
+                destinationOperations = null;
+                if (failure == null) {
+                    failure = e.getCause();
+                }
+            }
+            if (failure != null) {
+                throw propagate(failure);
+            }
+        }
 
         List<Candidate> candidates = new ArrayList<>();
         for (Rate seaRate : seaRoots) {
@@ -52,5 +80,15 @@ public final class SearchOrchestrator {
         }
         candidates.sort(Comparator.comparing(Candidate::key));
         return List.copyOf(candidates);
+    }
+
+    private static RuntimeException propagate(Throwable failure) {
+        if (failure instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException(failure);
     }
 }

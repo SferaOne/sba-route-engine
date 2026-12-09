@@ -8,11 +8,15 @@ import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SearchOrchestratorTest {
 
@@ -110,6 +114,78 @@ class SearchOrchestratorTest {
         var orchestrator = orchestrator(List.of(sea), List.of(rail), List.of(dropOff));
 
         assertEquals(List.of(), orchestrator.search(request(null), PARAMETERS));
+    }
+
+    @Test
+    void runsSeaAndDestinationBranchesConcurrently() throws Exception {
+        Rate seaRate = SearchFixture.sea(1).build();
+        Rate railRate = SearchFixture.rail(200).build();
+        Rate dropOffRate = SearchFixture.dropOff(300).build();
+        CountDownLatch seaStarted = new CountDownLatch(1);
+        CountDownLatch releaseSea = new CountDownLatch(1);
+        CountDownLatch dropOffStarted = new CountDownLatch(1);
+
+        SeaUnit sea = new SeaUnit(RateSet.of(List.of(seaRate))) {
+            @Override
+            public List<Rate> roots(SearchRequest request, SearchParameters parameters) {
+                seaStarted.countDown();
+                await(releaseSea);
+                return List.of(seaRate);
+            }
+        };
+        DropOffUnit dropOff = new DropOffUnit(RateSet.of(List.of(dropOffRate))) {
+            @Override
+            public List<Rate> atDestination(SearchRequest request, SearchParameters parameters) {
+                await(seaStarted);
+                dropOffStarted.countDown();
+                return List.of(dropOffRate);
+            }
+        };
+        SearchOrchestrator orchestrator = new SearchOrchestrator(sea,
+                new RailUnit(RateSet.of(List.of(railRate))), dropOff);
+
+        CompletableFuture<List<Candidate>> result =
+                CompletableFuture.supplyAsync(() -> orchestrator.search(request(null), PARAMETERS));
+        boolean overlapped;
+        try {
+            overlapped = dropOffStarted.await(10, TimeUnit.SECONDS);
+        } finally {
+            releaseSea.countDown();
+        }
+
+        assertTrue(overlapped, "Drop Off branch did not start while Sea was still running");
+        assertEquals(Set.of("1,200"), result.get(10, TimeUnit.SECONDS).stream()
+                .map(c -> c.seaId() + "," + c.railId())
+                .collect(Collectors.toSet()));
+    }
+
+    @Test
+    void propagatesDestinationBranchFailure() {
+        IllegalStateException failure = new IllegalStateException("drop off branch failed");
+        DropOffUnit broken = new DropOffUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> atDestination(SearchRequest request, SearchParameters parameters) {
+                throw failure;
+            }
+        };
+        var orchestrator = new SearchOrchestrator(new SeaUnit(RateSet.of(List.of())),
+                new RailUnit(RateSet.of(List.of())), broken);
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> orchestrator.search(request(null), PARAMETERS));
+
+        assertSame(failure, thrown);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("branch latch timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
