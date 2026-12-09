@@ -1,0 +1,54 @@
+{
+  "scenario": "TASK-002-ningbo-moscow",
+  "buildDate": "2024-04-05",
+  "request": {
+    "placeFrom": 2,
+    "placeFromExtId": 2,
+    "placeTo": 72,
+    "unitType": 8
+  },
+  "parameters": {
+    "dropOffDeliveryType": 259,
+    "agentChartererId": 8332,
+    "fullNakCharterers": []
+  },
+  "controlledMissingValues": {
+    "clientId": 0,
+    "isAgent": false,
+    "conditionId": 0
+  },
+  "sources": [
+    {
+      "path": "reference/datasets/sea/vw_prc_static_rate_202612031215.csv",
+      "sha256": "97165415d626faa2ca21899c670e08ab1fd6bc892301f7fc1011e80baab81115",
+      "deliveryType": 215,
+      "rows": 191270,
+      "role": "Sea rates of the saved snapshot, delivery_type 215"
+    },
+    {
+      "path": "reference/datasets/rail/vw_prc_static_rate_202612031309.csv",
+      "sha256": "6db18bb359447819d5b51e2fedffbfc272afdd0d030a6986c81061f55c6fc11d",
+      "deliveryType": 214,
+      "rows": 16779,
+      "role": "Rail rates of the saved snapshot, delivery_type 214"
+    },
+    {
+      "path": "reference/datasets/dropoff/vw_prc_static_rate_202612031224.csv",
+      "sha256": "eafba17ea412b0619372e24f4dd4c390f65629ab4112c6e35a46591407971a27",
+      "deliveryType": 259,
+      "rows": 22784,
+      "role": "Drop Off rates of the saved snapshot, delivery_type 259"
+    }
+  ],
+  "expectedTree": {
+    "path": "reference/expected-results/prc_rate_tree_202612031324.csv",
+    "sha256": "4b301e2b040bdc23e8b2b049e66eec731ebd980dfbc733573d867eef4e240d6a",
+    "pairs": 137,
+    "singleOperationPairs": 131,
+    "doubleOperationPairs": 6,
+    "knownExtraPairs": [
+      [1791863, 1835881],
+      [1792145, 1835878]
+    ]
+  }
+}

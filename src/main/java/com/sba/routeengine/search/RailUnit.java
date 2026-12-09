@@ -1,0 +1,78 @@
+package com.sba.routeengine.search;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Rail owner of the TASK-002 slice. It only reads the Sea candidate fields it receives.
+ */
+public class RailUnit {
+
+    private static final int PLACE_WITHOUT_CHARTERER_CHECK = 58;
+
+    private final RateSet rates;
+
+    public RailUnit(RateSet rates) {
+        this.rates = Objects.requireNonNull(rates, "rates");
+    }
+
+    /**
+     * M-01–M-04: join Sea to the next 214 by place, equipment, normalized external point and alarm,
+     * date cut-offs, strict pair interval, charterer substitution and the NAK client rule.
+     */
+    public List<Rate> connections(Rate sea, SearchParameters parameters) {
+        if (sea.dateFrom() == null || sea.dateTo() == null) {
+            return List.of();
+        }
+        return rates.withPlaceFrom(sea.placeTo()).stream()
+                .filter(rate -> rate.deliveryType() == Rate.RAIL)
+                .filter(rate -> rate.unitType() == sea.unitType())
+                .filter(rate -> SeaUnit.normalized(rate.isAlarm())
+                        == SeaUnit.normalized(sea.isAlarm()))
+                .filter(rate -> SeaUnit.normalized(sea.placeToExtId())
+                        == SeaUnit.normalized(rate.placeFromExtId()))
+                .filter(rate -> hasJoinDirectories(rate, parameters))
+                .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
+                .filter(rate -> rate.dateTo().isAfter(sea.dateFrom())
+                        && rate.dateTo().isAfter(parameters.buildDate()))
+                .filter(rate -> max(sea.dateFrom(), rate.dateFrom())
+                        .isBefore(min(sea.dateTo(), rate.dateTo())))
+                .filter(rate -> chartererMatches(sea, rate, parameters))
+                .filter(rate -> nakClientMatches(sea, rate, parameters))
+                .toList();
+    }
+
+    private static boolean hasJoinDirectories(Rate rate, SearchParameters parameters) {
+        return parameters.directories().hasPlace(rate.placeTo())
+                && parameters.directories().hasPoint(rate.placeToExtId())
+                && parameters.directories().hasContragent(rate.chartererId())
+                && parameters.directories().hasContragent(rate.transporterId());
+    }
+
+    private static boolean chartererMatches(Rate sea, Rate rail, SearchParameters parameters) {
+        if (sea.placeTo() == PLACE_WITHOUT_CHARTERER_CHECK) {
+            return true;
+        }
+        Integer effective = sea.isAgent() && Objects.equals(sea.conditionId(), 99)
+                ? parameters.agentChartererId()
+                : sea.chartererId();
+        return effective != null && effective.equals(rail.chartererId());
+    }
+
+    private static boolean nakClientMatches(Rate sea, Rate rail, SearchParameters parameters) {
+        if (rail.clientId() != null && rail.clientId() != 0
+                && sea.chartererId() != null
+                && parameters.fullNakCharterers().contains(sea.chartererId())) {
+            return SeaUnit.normalized(sea.clientId()) == SeaUnit.normalized(rail.clientId());
+        }
+        return true;
+    }
+
+    private static java.time.LocalDate max(java.time.LocalDate left, java.time.LocalDate right) {
+        return left.isAfter(right) ? left : right;
+    }
+
+    private static java.time.LocalDate min(java.time.LocalDate left, java.time.LocalDate right) {
+        return left.isBefore(right) ? left : right;
+    }
+}
