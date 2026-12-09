@@ -5,13 +5,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Search Orchestrator of the TASK-002 slice.
  *
- * <p>It owns only the order of the two branches and the final composition. Correlated fields stay
- * attached to the Sea row while a Rail row and then the Drop Off set are checked. Branch failures
- * are not caught: the exception reaches the caller unchanged.
+ * <p>It runs the Sea branch from the requested origin and the Drop Off branch from the requested
+ * destination independently, then binds them through Rail. Correlated fields stay attached to the
+ * Sea row while a Rail row and the Drop Off set are checked, and Drop Off operation dates are
+ * applied only after the pair end is known. Branch failures are not caught: the exception reaches
+ * the caller unchanged.
  */
 public final class SearchOrchestrator {
 
@@ -26,13 +29,21 @@ public final class SearchOrchestrator {
     }
 
     public List<Candidate> search(SearchRequest request, SearchParameters parameters) {
+        List<Rate> seaRoots = sea.roots(request, parameters);
+        List<Rate> destinationOperations = dropOff.atDestination(request, parameters);
+
         List<Candidate> candidates = new ArrayList<>();
-        for (Rate seaRate : sea.roots(request, parameters)) {
-            for (Rate railRate : rail.connections(seaRate, parameters)) {
-                if (railRate.placeTo() != request.placeTo()) {
-                    continue;
-                }
-                Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, parameters);
+        for (Rate seaRate : seaRoots) {
+            List<Rate> compatible = dropOff.compatibleWith(seaRate, destinationOperations);
+            Set<Integer> allowedPlaceAcross = compatible.stream()
+                    .map(Rate::placeAcross)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toUnmodifiableSet());
+            if (allowedPlaceAcross.isEmpty()) {
+                continue;
+            }
+            for (Rate railRate : rail.connections(seaRate, request, allowedPlaceAcross, parameters)) {
+                Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, compatible);
                 if (dropOffIds.isEmpty()) {
                     continue;
                 }

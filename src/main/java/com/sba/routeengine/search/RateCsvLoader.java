@@ -63,6 +63,11 @@ public final class RateCsvLoader {
                 throw new RateSourceException(path + ": missing required column is_agent; "
                         + "an explicit MissingColumns policy is required");
             }
+            if (!column.containsKey("condition_id") && (missingColumns == null
+                    || missingColumns.conditionId() == null)) {
+                throw new RateSourceException(path + ": missing required column condition_id; "
+                        + "an explicit MissingColumns policy is required");
+            }
 
             List<Rate> rates = new ArrayList<>();
             int nextLine = 2;

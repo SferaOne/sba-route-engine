@@ -1,6 +1,6 @@
 {
   "scenario": "TASK-002-ningbo-moscow",
-  "buildDate": "2024-04-05",
+  "buildMoment": "2024-04-05T00:00:00+03:00",
   "request": {
     "placeFrom": 2,
     "placeFromExtId": 2,

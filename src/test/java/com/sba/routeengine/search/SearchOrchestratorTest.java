@@ -16,8 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SearchOrchestratorTest {
 
-    private static final LocalDate BUILD = LocalDate.of(2024, 4, 5);
-    private static final SearchParameters PARAMETERS = SearchFixture.parameters(BUILD);
+    private static final SearchParameters PARAMETERS =
+            SearchFixture.parameters(LocalDate.of(2024, 4, 5));
 
     @Test
     void returnsCandidateWithPairIntervalDropOffSetAndMd5Key() {
@@ -67,6 +67,52 @@ class SearchOrchestratorTest {
     }
 
     @Test
+    void doesNotSearchRailWhenDestinationBranchIsEmpty() {
+        SeaUnit sea = new SeaUnit(RateSet.of(List.of(SearchFixture.sea(1).build())));
+        RailUnit rail = new RailUnit(RateSet.of(List.of(SearchFixture.rail(200).build()))) {
+            @Override
+            public List<Rate> connections(Rate seaRate, SearchRequest request, Set<Integer> placeAcross,
+                    SearchParameters parameters) {
+                throw new AssertionError("rail must not run without destination operations");
+            }
+        };
+        DropOffUnit dropOff = new DropOffUnit(RateSet.of(List.of(
+                SearchFixture.dropOff(300).placeTo(73).build())));
+
+        assertEquals(List.of(),
+                new SearchOrchestrator(sea, rail, dropOff).search(request(null), PARAMETERS));
+    }
+
+    @Test
+    void passesOnlyCompatibleNonNullPlaceAcrossToRail() {
+        var sea = SearchFixture.sea(1).parties(111, 111).build();
+        var rail214 = SearchFixture.rail(200).parties(111, 111).build();
+        var rail999 = SearchFixture.rail(201).placeAcross(999).build();
+        var compatibleAcross214 = SearchFixture.dropOff(300).parties(111, 111).build();
+        var otherSeaParties = SearchFixture.dropOff(301).parties(222, 222).placeAcross(999).build();
+        var nullAcross = SearchFixture.dropOff(302).parties(111, 111).placeAcross(null).build();
+        RecordingRail rail = new RecordingRail(List.of(rail214, rail999));
+
+        List<Candidate> candidates = new SearchOrchestrator(new SeaUnit(RateSet.of(List.of(sea))),
+                rail, new DropOffUnit(RateSet.of(List.of(compatibleAcross214, otherSeaParties, nullAcross))))
+                .search(request(null), PARAMETERS);
+
+        assertEquals(Set.of("1,200"), candidates.stream()
+                .map(c -> c.seaId() + "," + c.railId()).collect(Collectors.toSet()));
+        assertEquals(Set.of(214), rail.lastPlaceAcross);
+    }
+
+    @Test
+    void doesNotCreateCandidateWhenSeaPartyIsMissing() {
+        var sea = SearchFixture.sea(1).placeTo(58).parties(111, null).build();
+        var rail = SearchFixture.rail(200).placeFrom(58).parties(999, 11711).build();
+        var dropOff = SearchFixture.dropOff(300).parties(111, null).build();
+        var orchestrator = orchestrator(List.of(sea), List.of(rail), List.of(dropOff));
+
+        assertEquals(List.of(), orchestrator.search(request(null), PARAMETERS));
+    }
+
+    @Test
     void propagatesBranchFailure() {
         IllegalStateException failure = new IllegalStateException("sea branch failed");
         SeaUnit broken = new SeaUnit(RateSet.of(List.of())) {
@@ -99,6 +145,21 @@ class SearchOrchestratorTest {
             return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static final class RecordingRail extends RailUnit {
+        private Set<Integer> lastPlaceAcross;
+
+        private RecordingRail(List<Rate> rates) {
+            super(RateSet.of(rates));
+        }
+
+        @Override
+        public List<Rate> connections(Rate seaRate, SearchRequest request, Set<Integer> placeAcross,
+                SearchParameters parameters) {
+            lastPlaceAcross = placeAcross;
+            return super.connections(seaRate, request, placeAcross, parameters);
         }
     }
 }

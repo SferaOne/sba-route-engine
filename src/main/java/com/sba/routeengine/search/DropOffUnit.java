@@ -1,12 +1,17 @@
 package com.sba.routeengine.search;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
  * Drop Off catalog of the TASK-002 slice. Read-only after publication.
+ *
+ * <p>The catalog starts the reverse branch at the requested destination, independently of Sea.
+ * Sea-compatible tuples are then selected by original parties, equipment and alarm, and Rail is
+ * bound by their {@code place_across} values before the pair end closes the operation period.
  */
 public class DropOffUnit {
 
@@ -16,33 +21,39 @@ public class DropOffUnit {
         this.rates = Objects.requireNonNull(rates, "rates");
     }
 
+    /** Reverse branch entry point: Drop Off rows available from the requested destination. */
+    public List<Rate> atDestination(SearchRequest request, SearchParameters parameters) {
+        return rates.withPlaceTo(request.placeTo()).stream()
+                .filter(rate -> rate.deliveryType() == parameters.dropOffDeliveryType())
+                .toList();
+    }
+
     /**
-     * M-05: all Drop Off IDs for the Sea parties, Rail destination and external point, equipment and
-     * normalized alarm, where the pair end lies inside the inclusive Drop Off period.
-     *
-     * <p>Place of departure and external points of Drop Off are deliberately not compared: the
-     * active SQL predicate does not contain them.
+     * M-05: tuples compatible with the Sea candidate by the original charterer and transporter,
+     * equipment and normalized alarm. A missing Sea party is not a value: SQL equality of two NULLs
+     * is not TRUE, so such a tuple is never compatible.
      */
-    public Set<Integer> matching(Rate sea, Rate rail, SearchParameters parameters) {
+    public List<Rate> compatibleWith(Rate sea, List<Rate> destinationRates) {
+        return destinationRates.stream().filter(rate -> compatible(sea, rate)).toList();
+    }
+
+    /**
+     * M-05: all Drop Off IDs for the Rail {@code place_across} where the pair end lies inside the
+     * inclusive Drop Off period. Place of departure and external points of Drop Off are
+     * deliberately not compared: the active SQL predicate does not contain them.
+     */
+    public Set<Integer> matching(Rate sea, Rate rail, List<Rate> compatibleRates) {
         if (sea.dateTo() == null || rail.dateTo() == null || rail.placeAcross() == null) {
             return Set.of();
         }
         LocalDate pairEnd = min(sea.dateTo(), rail.dateTo());
         Set<Integer> result = new TreeSet<>();
-        for (Rate dropOff : rates.withPlaceTo(rail.placeTo())) {
-            if (dropOff.deliveryType() != parameters.dropOffDeliveryType()
-                    || dropOff.unitType() != sea.unitType()) {
-                continue;
-            }
-            if (!Objects.equals(sea.chartererId(), dropOff.chartererId())
-                    || !Objects.equals(sea.transporterId(), dropOff.transporterId())) {
+        for (Rate dropOff : compatibleRates) {
+            if (!compatible(sea, dropOff)) {
                 continue;
             }
             if (dropOff.placeAcross() == null
                     || !dropOff.placeAcross().equals(rail.placeAcross())) {
-                continue;
-            }
-            if (SeaUnit.normalized(dropOff.isAlarm()) != SeaUnit.normalized(sea.isAlarm())) {
                 continue;
             }
             if (dropOff.dateFrom() == null || dropOff.dateTo() == null
@@ -52,6 +63,14 @@ public class DropOffUnit {
             result.add(dropOff.id());
         }
         return result.isEmpty() ? Set.of() : Set.copyOf(result);
+    }
+
+    private static boolean compatible(Rate sea, Rate dropOff) {
+        return dropOff.unitType() == sea.unitType()
+                && SeaUnit.normalized(dropOff.isAlarm()) == SeaUnit.normalized(sea.isAlarm())
+                && sea.chartererId() != null && sea.chartererId().equals(dropOff.chartererId())
+                && sea.transporterId() != null
+                && sea.transporterId().equals(dropOff.transporterId());
     }
 
     private static LocalDate min(LocalDate left, LocalDate right) {

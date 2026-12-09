@@ -71,7 +71,7 @@ class ReferenceDatasetTest {
         JsonNode params = manifest.path("parameters");
         Set<Integer> nak = new HashSet<>();
         params.path("fullNakCharterers").forEach(node -> nak.add(node.intValue()));
-        parameters = new SearchParameters(LocalDate.parse(manifest.path("buildDate").asText()),
+        parameters = new SearchParameters(java.time.ZonedDateTime.parse(manifest.path("buildMoment").asText()),
                 params.path("dropOffDeliveryType").intValue(),
                 params.path("agentChartererId").intValue(), nak, ReferenceDirectories.assumeComplete());
 
@@ -162,7 +162,8 @@ class ReferenceDatasetTest {
                         || request.placeFromExtId() == normalized(rate.placeFromExtId()))
                 && rate.unitType() == request.unitType()
                 && rate.placeFrom() != rate.placeTo()
-                && rate.dateTo() != null && !rate.dateTo().isBefore(parameters.buildDate());
+                && rate.dateTo() != null
+                && parameters.rootEndAtOrAfterBuildMoment(rate.dateTo());
     }
 
     private static boolean isRail(Rate seaRate, Rate railRate) {
@@ -201,8 +202,10 @@ class ReferenceDatasetTest {
         if (dropOffRate.deliveryType() != parameters.dropOffDeliveryType()
                 || dropOffRate.placeTo() != railRate.placeTo()
                 || dropOffRate.unitType() != seaRate.unitType()
-                || !java.util.Objects.equals(seaRate.chartererId(), dropOffRate.chartererId())
-                || !java.util.Objects.equals(seaRate.transporterId(), dropOffRate.transporterId())
+                || seaRate.chartererId() == null
+                || !seaRate.chartererId().equals(dropOffRate.chartererId())
+                || seaRate.transporterId() == null
+                || !seaRate.transporterId().equals(dropOffRate.transporterId())
                 || dropOffRate.placeAcross() == null
                 || !dropOffRate.placeAcross().equals(railRate.placeAcross())
                 || normalized(dropOffRate.isAlarm()) != normalized(seaRate.isAlarm())

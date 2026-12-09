@@ -25,7 +25,8 @@ public class SeaUnit {
                 .filter(rate -> request.placeFromExtId() == null
                         || request.placeFromExtId().equals(normalized(rate.placeFromExtId())))
                 .filter(rate -> rate.placeFrom() != rate.placeTo())
-                .filter(rate -> rate.dateTo() != null && !rate.dateTo().isBefore(parameters.buildDate()))
+                .filter(rate -> rate.dateTo() != null
+                        && parameters.rootEndAtOrAfterBuildMoment(rate.dateTo()))
                 .toList();
     }
 

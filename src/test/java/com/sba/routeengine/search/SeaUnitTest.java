@@ -36,6 +36,20 @@ class SeaUnitTest {
     }
 
     @Test
+    void comparesRootEndAsMidnightOfTheBuildDayAgainstTheBuildMoment() {
+        Rate endsOnBuildDay = SearchFixture.sea(1).ext(2, 214)
+                .dates(LocalDate.of(2024, 3, 1), BUILD).build();
+        SeaUnit unit = new SeaUnit(RateSet.of(List.of(endsOnBuildDay)));
+
+        List<Rate> afterMidnight = unit.roots(NINGBO,
+                SearchFixture.parameters(BUILD.atTime(16, 54).atZone(SearchFixture.ZONE)));
+
+        assertEquals(List.of(), afterMidnight);
+        assertEquals(Set.of(1), ids(unit.roots(NINGBO,
+                SearchFixture.parameters(BUILD.atStartOfDay(SearchFixture.ZONE)))));
+    }
+
+    @Test
     void doesNotRestrictExternalPointWhenRequestOmitsIt() {
         Rate one = SearchFixture.sea(1).ext(2, 214).build();
         Rate other = SearchFixture.sea(2).ext(9, 214).build();

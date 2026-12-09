@@ -71,6 +71,29 @@ class RateCsvLoaderTest {
     }
 
     @Test
+    void requiresPolicyWhenConditionIdColumnIsAbsent() throws IOException {
+        String header = "\"id\";\"date_from\";\"date_to\";\"place_from\";\"place_to\";"
+                + "\"delivery_type\";\"unit_type\";\"charterer_id\";\"transporter_id\";\"place_across\";"
+                + "\"place_from_ext_id\";\"place_to_ext_id\";\"is_alarm\";\"client_id\";\"is_agent\"\n";
+        Path csv = csvWithHeader(header,
+                "1;2024-04-01;2024-04-30;2;214;215;8;8332;13384;214;2;4561;0;0;0\n");
+
+        RateSourceException e = assertThrows(RateSourceException.class,
+                () -> RateCsvLoader.load(csv, RateCsvLoader.sha256(csv), null));
+
+        assertTrue(e.getMessage().contains(csv.getFileName().toString()), e.getMessage());
+        assertTrue(e.getMessage().contains("condition_id"), e.getMessage());
+
+        assertThrows(RateSourceException.class,
+                () -> RateCsvLoader.load(csv, RateCsvLoader.sha256(csv),
+                        MissingColumns.of(0, false, null)));
+
+        RateSet set = RateCsvLoader.load(csv, RateCsvLoader.sha256(csv),
+                MissingColumns.of(0, false, 99));
+        assertEquals(99, set.rates().get(0).conditionId());
+    }
+
+    @Test
     void reportsMissingMandatoryValueWithLineAndField() throws IOException {
         Path csv = csv("""
                 ;2024-04-01;2024-04-30;2;214;215;8;8332;13384;214;2;4561;0;
@@ -101,8 +124,12 @@ class RateCsvLoaderTest {
     }
 
     private Path csv(String rows) throws IOException {
+        return csvWithHeader(HEADER, rows);
+    }
+
+    private Path csvWithHeader(String header, String rows) throws IOException {
         Path file = tmp.resolve("rates.csv");
-        Files.writeString(file, HEADER + rows);
+        Files.writeString(file, header + rows);
         return file;
     }
 }

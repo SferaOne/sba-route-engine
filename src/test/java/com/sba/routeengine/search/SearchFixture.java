@@ -1,16 +1,25 @@
 package com.sba.routeengine.search;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Set;
 
 /** Small builders for controlled search scenarios. Tests only. */
 final class SearchFixture {
 
+    static final ZoneId ZONE = ZoneId.of("Europe/Moscow");
+
     private SearchFixture() {
     }
 
     static SearchParameters parameters(LocalDate buildDate) {
-        return new SearchParameters(buildDate, 259, 8332, Set.of(), ReferenceDirectories.assumeComplete());
+        return parameters(buildDate.atStartOfDay(ZONE));
+    }
+
+    static SearchParameters parameters(ZonedDateTime buildMoment) {
+        return new SearchParameters(buildMoment, 259, 8332, Set.of(),
+                ReferenceDirectories.assumeComplete());
     }
 
     static RateBuilder rate(int id, int deliveryType, int placeFrom, int placeTo) {

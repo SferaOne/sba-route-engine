@@ -5,13 +5,15 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class DropOffUnitTest {
 
-    private static final LocalDate BUILD = LocalDate.of(2024, 4, 5);
-    private static final SearchParameters PARAMETERS = SearchFixture.parameters(BUILD);
+    private static final SearchRequest REQUEST = new SearchRequest(2, 2, 72, 8);
+    private static final SearchParameters PARAMETERS =
+            SearchFixture.parameters(LocalDate.of(2024, 4, 5));
     private static final Rate SEA = SearchFixture.sea(1).build();
     private static final Rate RAIL = SearchFixture.rail(200).build();
 
@@ -28,8 +30,25 @@ class DropOffUnitTest {
             SearchFixture.rate(309, 996, 72, 72).build())));
 
     @Test
+    void selectsDestinationBranchByTypeAndDestinationOnly() {
+        List<Rate> destination = unit.atDestination(REQUEST, PARAMETERS);
+
+        assertEquals(Set.of(300, 301, 302, 303, 305, 306, 307, 308), ids(destination));
+    }
+
+    @Test
+    void compatibleWithSeaUsesOriginalPartiesEquipmentAndAlarm() {
+        Rate agentSea = SearchFixture.sea(1).parties(11711, 11711).agent(true, 99).build();
+
+        List<Rate> compatible = unit.compatibleWith(agentSea, unit.atDestination(REQUEST, PARAMETERS));
+
+        assertEquals(Set.of(300, 301, 306, 307), ids(compatible));
+    }
+
+    @Test
     void matchesAllDropOffIdsForSeaPartiesRailGeographyAndPairEnd() {
-        assertEquals(Set.of(300, 301), unit.matching(SEA, RAIL, PARAMETERS));
+        assertEquals(Set.of(300, 301), unit.matching(SEA, RAIL,
+                unit.compatibleWith(SEA, unit.atDestination(REQUEST, PARAMETERS))));
     }
 
     @Test
@@ -41,7 +60,8 @@ class DropOffUnitTest {
                 SearchFixture.dropOff(301).dates(LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 10)).build(),
                 SearchFixture.dropOff(302).dates(LocalDate.of(2024, 4, 11), LocalDate.of(2024, 4, 20)).build())));
 
-        assertEquals(Set.of(300, 301), boundaries.matching(SEA, rail, PARAMETERS));
+        assertEquals(Set.of(300, 301), boundaries.matching(SEA, rail,
+                boundaries.compatibleWith(SEA, boundaries.atDestination(REQUEST, PARAMETERS))));
     }
 
     @Test
@@ -50,7 +70,19 @@ class DropOffUnitTest {
         DropOffUnit nulls = new DropOffUnit(RateSet.of(List.of(
                 SearchFixture.dropOff(300).placeAcross(null).build())));
 
-        assertEquals(Set.of(), nulls.matching(SEA, rail, PARAMETERS));
+        assertEquals(Set.of(), nulls.matching(SEA, rail,
+                nulls.compatibleWith(SEA, nulls.atDestination(REQUEST, PARAMETERS))));
+    }
+
+    @Test
+    void missingSeaPartyNeverMatchesMissingDropOffParty() {
+        Rate sea = SearchFixture.sea(1).parties(11711, null).build();
+        DropOffUnit nulls = new DropOffUnit(RateSet.of(List.of(
+                SearchFixture.dropOff(300).parties(11711, null).build())));
+        List<Rate> destination = nulls.atDestination(REQUEST, PARAMETERS);
+
+        assertEquals(List.of(), nulls.compatibleWith(sea, destination));
+        assertEquals(Set.of(), nulls.matching(sea, RAIL, destination));
     }
 
     @Test
@@ -60,6 +92,11 @@ class DropOffUnitTest {
                 SearchFixture.dropOff(300).parties(111, 11711).build(),
                 SearchFixture.dropOff(301).parties(8332, 11711).build())));
 
-        assertEquals(Set.of(300), sub.matching(agentSea, RAIL, PARAMETERS));
+        assertEquals(Set.of(300), sub.matching(agentSea, RAIL,
+                sub.compatibleWith(agentSea, sub.atDestination(REQUEST, PARAMETERS))));
+    }
+
+    private static Set<Integer> ids(List<Rate> rates) {
+        return rates.stream().map(Rate::id).collect(Collectors.toSet());
     }
 }

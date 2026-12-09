@@ -2,9 +2,11 @@ package com.sba.routeengine.search;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * Rail owner of the TASK-002 slice. It only reads the Sea candidate fields it receives.
+ * Rail owner of the TASK-002 slice. It only reads the Sea candidate fields it receives and the
+ * binding values produced by the Drop Off destination branch.
  */
 public class RailUnit {
 
@@ -17,10 +19,13 @@ public class RailUnit {
     }
 
     /**
-     * M-01–M-04: join Sea to the next 214 by place, equipment, normalized external point and alarm,
-     * date cut-offs, strict pair interval, charterer substitution and the NAK client rule.
+     * M-01–M-04: join Sea to the next 214 by place, equipment, normalized external point and alarm;
+     * bind the Rail end to the requested destination and its {@code place_across} to the values of
+     * the Sea-compatible Drop Off tuples; then apply the date cut-offs, strict pair interval,
+     * charterer substitution and the NAK client rule.
      */
-    public List<Rate> connections(Rate sea, SearchParameters parameters) {
+    public List<Rate> connections(Rate sea, SearchRequest request, Set<Integer> allowedPlaceAcross,
+            SearchParameters parameters) {
         if (sea.dateFrom() == null || sea.dateTo() == null) {
             return List.of();
         }
@@ -31,6 +36,9 @@ public class RailUnit {
                         == SeaUnit.normalized(sea.isAlarm()))
                 .filter(rate -> SeaUnit.normalized(sea.placeToExtId())
                         == SeaUnit.normalized(rate.placeFromExtId()))
+                .filter(rate -> rate.placeTo() == request.placeTo())
+                .filter(rate -> rate.placeAcross() != null
+                        && allowedPlaceAcross.contains(rate.placeAcross()))
                 .filter(rate -> hasJoinDirectories(rate, parameters))
                 .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
                 .filter(rate -> rate.dateTo().isAfter(sea.dateFrom())
