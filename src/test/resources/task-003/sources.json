@@ -1,0 +1,81 @@
+{
+  "scenario": "TASK-003-soc-ningbo-moscow",
+  "buildMoment": "2024-04-05T00:00:00+03:00",
+  "request": {
+    "placeFrom": 2,
+    "placeFromExtId": 2,
+    "placeTo": 72,
+    "unitType": 8
+  },
+  "parameters": {
+    "dropOffDeliveryType": 259,
+    "agentChartererId": 8332,
+    "fullNakCharterers": []
+  },
+  "controlledMissingValues": {
+    "clientId": 0,
+    "isAgent": false,
+    "conditionId": 0
+  },
+  "rentTransporterId": 12254,
+  "sources": [
+    {
+      "path": "reference/datasets/socsea/vw_prc_static_rate_202612031232.csv",
+      "sha256": "b43fdfdd0fd2887266c8afa694a7703fd54ef23bc0cf94471d47f1a6a68e7012",
+      "deliveryType": 995,
+      "rows": 60327,
+      "role": "SOC Sea rates of the saved snapshot, delivery_type 995"
+    },
+    {
+      "path": "reference/datasets/rail/vw_prc_static_rate_202612031309.csv",
+      "sha256": "6db18bb359447819d5b51e2fedffbfc272afdd0d030a6986c81061f55c6fc11d",
+      "deliveryType": 214,
+      "rows": 16779,
+      "role": "Rail rates of the saved snapshot, delivery_type 214"
+    },
+    {
+      "path": "reference/datasets/rent/vw_prc_static_rate_202612031236.csv",
+      "sha256": "2ea7338fb7793c270af4dab1062db41d5d629be9f3990da19cff99b03244e88e",
+      "deliveryType": 996,
+      "rows": 110716,
+      "role": "SOC Rent rates of the saved snapshot, delivery_type 996, transporter 12254"
+    }
+  ],
+  "expectedTree": {
+    "path": "reference/expected-results/prc_rate_tree_202612031324.csv",
+    "sha256": "4b301e2b040bdc23e8b2b049e66eec731ebd980dfbc733573d867eef4e240d6a",
+    "socPairs": 64152,
+    "rentApplicable": 37248,
+    "rentAbsent": 26904,
+    "controlPositive": {
+      "seaId": 1792328,
+      "railId": 1835980,
+      "rentId": 1787762,
+      "key": "121c8c477e852494ad75172997a9dda3",
+      "dateFrom": "2024-04-03",
+      "dateTo": "2024-04-15"
+    },
+    "controlNegative": {
+      "seaId": 1808393,
+      "railId": 1827511,
+      "key": "0c3c7dcfb280168148b89d6f8b2029f5",
+      "dateFrom": "2024-04-01",
+      "dateTo": "2024-04-30"
+    },
+    "ningboMoscow": {
+      "pairsWithRent": 119,
+      "jsonKeys": 96
+    },
+    "requestSlice": {
+      "pairsWithRent": 121,
+      "knownExtraPairs": [
+        [1792469, 1835881],
+        [1792751, 1835878]
+      ]
+    }
+  },
+  "expectedJson": {
+    "path": "reference/expected-results/result.json",
+    "sha256": "96ed11cec6ae905621157f0ef60a289267c1358231859063b6482a33f06b4319"
+  }
+}

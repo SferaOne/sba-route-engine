@@ -5,8 +5,11 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Rail owner of the TASK-002 slice. It only reads the Sea candidate fields it receives and the
- * binding values produced by the Drop Off destination branch.
+ * Rail owner of the search slices. It only reads the Sea candidate fields it receives.
+ *
+ * <p>{@link #connections(Rate, SearchRequest, SearchParameters)} is the common M-01–M-04 Sea/Rail
+ * joint. The TASK-002 Drop Off branch adds its own {@code place_across} binding through the overload;
+ * the TASK-003 SOC branch uses the joint without that Drop Off-specific condition.
  */
 public class RailUnit {
 
@@ -19,13 +22,23 @@ public class RailUnit {
     }
 
     /**
-     * M-01–M-04: join Sea to the next 214 by place, equipment, normalized external point and alarm;
-     * bind the Rail end to the requested destination and its {@code place_across} to the values of
-     * the Sea-compatible Drop Off tuples; then apply the date cut-offs, strict pair interval,
-     * charterer substitution and the NAK client rule.
+     * TASK-002 joint plus the {@code place_across} values admitted by the Drop Off branch.
      */
     public List<Rate> connections(Rate sea, SearchRequest request, Set<Integer> allowedPlaceAcross,
             SearchParameters parameters) {
+        return connections(sea, request, parameters).stream()
+                .filter(rate -> rate.placeAcross() != null
+                        && allowedPlaceAcross.contains(rate.placeAcross()))
+                .toList();
+    }
+
+    /**
+     * M-01–M-04: join Sea to the next 214 by place, equipment, normalized external point and alarm;
+     * bind the Rail end to the requested destination; then apply the date cut-offs, strict pair
+     * interval, charterer substitution and the NAK client rule. {@code place_across} is not part of
+     * this joint.
+     */
+    public List<Rate> connections(Rate sea, SearchRequest request, SearchParameters parameters) {
         if (sea.dateFrom() == null || sea.dateTo() == null) {
             return List.of();
         }
@@ -37,8 +50,6 @@ public class RailUnit {
                 .filter(rate -> SeaUnit.normalized(sea.placeToExtId())
                         == SeaUnit.normalized(rate.placeFromExtId()))
                 .filter(rate -> rate.placeTo() == request.placeTo())
-                .filter(rate -> rate.placeAcross() != null
-                        && allowedPlaceAcross.contains(rate.placeAcross()))
                 .filter(rate -> hasJoinDirectories(rate, parameters))
                 .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
                 .filter(rate -> rate.dateTo().isAfter(sea.dateFrom())

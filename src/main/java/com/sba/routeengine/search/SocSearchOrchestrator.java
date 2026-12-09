@@ -1,0 +1,48 @@
+package com.sba.routeengine.search;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Search Orchestrator of the TASK-003 SOC slice.
+ *
+ * <p>It is a separate entry beside the TASK-002 Drop Off search. SOC Sea 995 roots are linked to
+ * Rail 214 by the common joint; Rent 996 then fixes the whole-route direction and period. A pair
+ * with no Rent is excluded, one Rent forms a composite result, and several matching rents raise an
+ * explicit ambiguity diagnostic to the caller.
+ */
+public final class SocSearchOrchestrator {
+
+    private final SeaUnit socSea;
+    private final RailUnit rail;
+    private final RentUnit rent;
+
+    public SocSearchOrchestrator(SeaUnit socSea, RailUnit rail, RentUnit rent) {
+        this.socSea = Objects.requireNonNull(socSea, "socSea");
+        this.rail = Objects.requireNonNull(rail, "rail");
+        this.rent = Objects.requireNonNull(rent, "rent");
+    }
+
+    public List<SocResult> search(SearchRequest request, SearchParameters parameters) {
+        List<SocResult> results = new ArrayList<>();
+        for (Rate seaRate : socSea.roots(Rate.SOC_SEA, request, parameters)) {
+            for (Rate railRate : rail.connections(seaRate, request, parameters)) {
+                List<Rate> rents = rent.matching(seaRate, railRate);
+                if (rents.size() > 1) {
+                    Set<Integer> ids = new TreeSet<>();
+                    rents.forEach(rate -> ids.add(rate.id()));
+                    throw new SocAmbiguityException(seaRate.id(), railRate.id(), ids);
+                }
+                if (rents.size() == 1) {
+                    results.add(SocResult.of(seaRate, railRate, rents.get(0)));
+                }
+            }
+        }
+        results.sort(Comparator.comparing(SocResult::key));
+        return List.copyOf(results);
+    }
+}

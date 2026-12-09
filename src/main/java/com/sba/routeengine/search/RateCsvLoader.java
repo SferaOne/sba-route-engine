@@ -2,6 +2,7 @@ package com.sba.routeengine.search;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -164,7 +165,10 @@ public final class RateCsvLoader {
                 nullableInt(path, line, fields, column, "transporter_id"),
                 clientId(path, line, fields, column, missing),
                 isAgent(path, line, fields, column, missing),
-                conditionId(path, line, fields, column, missing));
+                conditionId(path, line, fields, column, missing),
+                nullableDecimal(path, line, fields, column, "summa"),
+                nullableInt(path, line, fields, column, "currency_id"),
+                nullableString(path, line, fields, column, "cur_code"));
     }
 
     private static String value(Path path, int line, List<String> fields,
@@ -208,6 +212,26 @@ public final class RateCsvLoader {
             throw new RateSourceException(path + ": line " + line + ": field " + name
                     + ": invalid date '" + text + "'");
         }
+    }
+
+    private static BigDecimal nullableDecimal(Path path, int line, List<String> fields,
+            Map<String, Integer> column, String name) {
+        String text = value(path, line, fields, column, name);
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new RateSourceException(path + ": line " + line + ": field " + name
+                    + ": invalid decimal '" + text + "'");
+        }
+    }
+
+    private static String nullableString(Path path, int line, List<String> fields,
+            Map<String, Integer> column, String name) {
+        String text = value(path, line, fields, column, name);
+        return text == null || text.isEmpty() ? null : text;
     }
 
     private static int countQuotes(CharSequence text) {
