@@ -73,7 +73,7 @@ public class RailUnit {
             return true;
         }
         Integer effective = sea.isAgent() && Objects.equals(sea.conditionId(), 99)
-                ? parameters.agentChartererId()
+                ? Integer.valueOf(parameters.agentChartererId())
                 : sea.chartererId();
         return effective != null && effective.equals(rail.chartererId());
     }

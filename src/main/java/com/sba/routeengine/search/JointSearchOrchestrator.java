@@ -12,7 +12,7 @@ import java.util.Objects;
  * unchanged. ALT-01 adds the local 952/519 roots, and ALT-02–04 add Sea 215 → Road 1222
  * continuations. ALT-05 compares the result as a multiset, so the order is only deterministic.
  */
-public final class JointSearchOrchestrator {
+final class JointSearchOrchestrator {
 
     private final SearchOrchestrator seaRail;
     private final SocSearchOrchestrator socSeaRail;
@@ -20,7 +20,7 @@ public final class JointSearchOrchestrator {
     private final SingleRateUnit singles;
     private final RoadUnit road;
 
-    public JointSearchOrchestrator(SearchOrchestrator seaRail, SocSearchOrchestrator socSeaRail,
+    JointSearchOrchestrator(SearchOrchestrator seaRail, SocSearchOrchestrator socSeaRail,
             SeaUnit sea, SingleRateUnit singles, RoadUnit road) {
         this.seaRail = Objects.requireNonNull(seaRail, "seaRail");
         this.socSeaRail = Objects.requireNonNull(socSeaRail, "socSeaRail");
@@ -29,7 +29,7 @@ public final class JointSearchOrchestrator {
         this.road = Objects.requireNonNull(road, "road");
     }
 
-    public List<RouteCandidate> search(SearchRequest request, SearchParameters parameters) {
+    List<RouteCandidate> search(SearchRequest request, SearchParameters parameters) {
         List<RouteCandidate> candidates = new ArrayList<>();
         for (Rate rate : singles.roots(Rate.DIRECT, request, parameters)) {
             candidates.add(RouteCandidate.single(rate));

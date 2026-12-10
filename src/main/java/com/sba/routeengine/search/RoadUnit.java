@@ -17,18 +17,18 @@ import java.util.Set;
  * Off operation at the Road origin with the original Sea parties and equipment, a matching
  * {@code place_across}, alarm and inclusive period; a pair without one is excluded.
  */
-public class RoadUnit {
+class RoadUnit {
 
     private final RateSet rates;
     private final DropOffUnit dropOff;
 
-    public RoadUnit(RateSet rates, DropOffUnit dropOff) {
+    RoadUnit(RateSet rates, DropOffUnit dropOff) {
         this.rates = Objects.requireNonNull(rates, "rates");
         this.dropOff = Objects.requireNonNull(dropOff, "dropOff");
     }
 
     /** Every Road continuation of one Sea root with its admissible Drop Off operations. */
-    public List<RoadConnection> connections(Rate sea, SearchRequest request,
+    List<RoadConnection> connections(Rate sea, SearchRequest request,
             SearchParameters parameters) {
         if (sea.dateFrom() == null || sea.dateTo() == null) {
             return List.of();
@@ -38,9 +38,8 @@ public class RoadUnit {
             if (!joins(sea, road, request, parameters)) {
                 continue;
             }
-            List<Rate> operations =
-                    dropOff.compatibleWith(sea, dropOff.operationsAt(road.placeFrom(), parameters));
-            Set<Integer> dropOffIds = dropOff.matching(sea, road, operations);
+            Set<Integer> dropOffIds = dropOff.matching(sea, road,
+                    dropOff.operationsAt(road.placeFrom(), parameters));
             if (!dropOffIds.isEmpty()) {
                 result.add(new RoadConnection(road, dropOffIds));
             }
@@ -76,7 +75,7 @@ public class RoadUnit {
 
     private static boolean chartererMatches(Rate sea, Rate road, SearchParameters parameters) {
         Integer effective = sea.isAgent() && Objects.equals(sea.conditionId(), 99)
-                ? parameters.agentChartererId()
+                ? Integer.valueOf(parameters.agentChartererId())
                 : sea.chartererId();
         return effective != null && effective.equals(road.chartererId());
     }

@@ -18,12 +18,12 @@ import java.util.Set;
  * @param key           tree identity: {@code MD5(id)} or {@code MD5("firstId,secondId")}
  * @param placeFrom     candidate origin
  * @param placeTo       candidate delivery place
- * @param dateFrom      candidate period start
+ * @param dateFrom      candidate period start; {@code null} when a single rate has no start date
  * @param dateTo        candidate period end
  * @param operationIds  operations admitted for this candidate
  * @param operationPlace operation place, only for Sea → Road
  */
-public record RouteCandidate(
+record RouteCandidate(
         List<Integer> deliveryTypes,
         List<Integer> rateIds,
         String key,
@@ -34,11 +34,10 @@ public record RouteCandidate(
         Set<Integer> operationIds,
         Integer operationPlace) {
 
-    public RouteCandidate {
+    RouteCandidate {
         Objects.requireNonNull(deliveryTypes, "deliveryTypes");
         Objects.requireNonNull(rateIds, "rateIds");
         Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(dateFrom, "dateFrom");
         Objects.requireNonNull(dateTo, "dateTo");
         Objects.requireNonNull(operationIds, "operationIds");
         if (deliveryTypes.isEmpty() || deliveryTypes.size() != rateIds.size()) {

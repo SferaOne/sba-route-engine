@@ -1,11 +1,12 @@
 {
   "task": "TASK-004",
-  "status": "APPROVED",
-  "attempt": 0,
+  "status": "REWORK_REQUIRED",
+  "attempt": 1,
   "base": "553afcefaed59e23e49a4cf80acc4eeac0330258",
   "hashes": {
     "spec.md": "9ce2fdc3888445afb6d4e4973cd65b91958882d9e1f97615c6e7a37a51d84632",
     "plan.md": "52c9f0aaa07d92bd96e9b42e36efd95be58aa5223475738ee0ace76b759afc4a",
     "tasks.md": "f9e3c97d0a23d8a985e75e8925c679788299121ad857309b159dd7e180aece0e"
-  }
+  },
+  "candidate": "2a42f60fa8664bda388cda412ef3942d9cfede0c"
 }

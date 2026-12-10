@@ -10,16 +10,16 @@ import java.util.Objects;
  * the ends differ; the rate end raised to midnight in the build zone is not before the build moment.
  * The requested type distinguishes the two topologies, so the same direction stays separate.
  */
-public class SingleRateUnit {
+class SingleRateUnit {
 
     private final RateSet rates;
 
-    public SingleRateUnit(RateSet rates) {
+    SingleRateUnit(RateSet rates) {
         this.rates = Objects.requireNonNull(rates, "rates");
     }
 
     /** ALT-01 roots of one requested single delivery type. */
-    public List<Rate> roots(int deliveryType, SearchRequest request, SearchParameters parameters) {
+    List<Rate> roots(int deliveryType, SearchRequest request, SearchParameters parameters) {
         return rates.withPlaceFrom(request.placeFrom()).stream()
                 .filter(rate -> rate.deliveryType() == deliveryType)
                 .filter(rate -> rate.placeTo() == request.placeTo())

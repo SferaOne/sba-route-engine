@@ -27,7 +27,7 @@ public class DropOffUnit {
     }
 
     /** Drop Off rows available at one place, independent of the branch that anchors them. */
-    public List<Rate> operationsAt(int placeTo, SearchParameters parameters) {
+    List<Rate> operationsAt(int placeTo, SearchParameters parameters) {
         return rates.withPlaceTo(placeTo).stream()
                 .filter(rate -> rate.deliveryType() == parameters.dropOffDeliveryType())
                 .toList();

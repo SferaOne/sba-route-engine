@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -339,6 +340,36 @@ class Task004ReferenceDatasetTest {
         assertEquals(6, negativeSea.unitType());
         assertEquals(6, negativeCar.unitType());
         assertEquals(85, negativeCar.placeTo());
+    }
+
+    @Test
+    void verifiesSavedRequestAndAllThreeReferenceDigests() throws IOException {
+        JsonNode saved = manifest.path("savedRequest");
+        Path savedPath = Path.of(saved.path("path").asText());
+        assertEquals(saved.path("sha256").asText(), Task004Csv.sha256(savedPath),
+                savedPath.toString());
+
+        JsonNode savedRequest = JSON.readTree(savedPath.toFile());
+        assertTrue(savedRequest.isObject(), "the saved request must be one JSON object");
+        assertEquals(saved.path("onDate").asText(), savedRequest.path("on_date").asText());
+        assertEquals(saved.path("placeFrom").asInt(),
+                Integer.parseInt(savedRequest.path("place_from").asText()));
+        assertEquals(saved.path("placeTo").asInt(), savedRequest.path("place_to").asInt());
+        assertEquals(saved.path("unitType").asInt(), savedRequest.path("unit_code").asInt());
+        assertEquals(request.placeFrom(), saved.path("placeFrom").asInt());
+        assertEquals(request.placeTo(), saved.path("placeTo").asInt());
+        assertEquals(request.unitType(), saved.path("unitType").asInt());
+        assertNotEquals(LocalDate.parse(savedRequest.path("on_date").asText()),
+                parameters.buildDate());
+        assertEquals(LocalDate.of(2024, 4, 5), parameters.buildDate());
+        assertNull(request.placeFromExtId());
+
+        Path treePath = Path.of(manifest.path("expectedTree").path("path").asText());
+        Path jsonPath = Path.of(manifest.path("expectedJson").path("path").asText());
+        assertEquals(manifest.path("expectedTree").path("sha256").asText(),
+                Task004Csv.sha256(treePath), treePath.toString());
+        assertEquals(manifest.path("expectedJson").path("sha256").asText(),
+                Task004Csv.sha256(jsonPath), jsonPath.toString());
     }
 
     @Test

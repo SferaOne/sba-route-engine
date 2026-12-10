@@ -1,7 +1,12 @@
 package com.sba.routeengine.search;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +15,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JointSearchOrchestratorTest {
 
@@ -87,6 +95,70 @@ class JointSearchOrchestratorTest {
                         "bc8024c414308e2e4fd3be5c51b5c0ef", 2, 72, 214, Set.of(801)));
 
         assertEquals(multiset(expected), multiset(actual));
+    }
+
+    @Test
+    void loadsNullStartDateOfBothSingleTypesAndKeepsItThroughJointSearch(@TempDir Path temp)
+            throws IOException {
+        Path csv = temp.resolve("singles.csv");
+        Files.writeString(csv, """
+                "id";"date_from";"date_to";"place_from";"place_to";"delivery_type";"unit_type";"charterer_id";"transporter_id";"place_across";"place_from_ext_id";"place_to_ext_id";"is_alarm";"condition_id"
+                900;;2024-04-30;2;72;952;8;8332;13384;72;2;4581;0;
+                901;;2024-04-15;2;72;519;8;8332;13384;72;2;4581;0;
+                """);
+        RateSet singles = RateCsvLoader.load(csv, RateCsvLoader.sha256(csv),
+                MissingColumns.of(0, false, 0));
+        assertNull(singles.rates().get(0).dateFrom());
+        assertNull(singles.rates().get(1).dateFrom());
+
+        List<RouteCandidate> actual = joint(
+                singles,
+                RateSet.of(List.of()), RateSet.of(List.of()), RateSet.of(List.of()),
+                RateSet.of(List.of()), RateSet.of(List.of()), RateSet.of(List.of()))
+                .search(REQUEST, PARAMETERS);
+
+        assertEquals(2, actual.size());
+        Map<Integer, RouteCandidate> byId = actual.stream().collect(Collectors.toMap(
+                candidate -> candidate.rateIds().get(0), Function.identity()));
+        assertNull(byId.get(900).dateFrom());
+        assertEquals(LocalDate.of(2024, 4, 30), byId.get(900).dateTo());
+        assertNull(byId.get(901).dateFrom());
+        assertEquals(LocalDate.of(2024, 4, 15), byId.get(901).dateTo());
+    }
+
+    @Test
+    void excludesSeaWithoutChartererInBothPairUnitsWithoutFailing() {
+        Rate seaWithoutCharterer = SearchFixture.sea(200).parties(null, 11711).build();
+        Rate rail = SearchFixture.rail(300).build();
+        Rate road = SearchFixture.rate(700, 1222, 214, 72).ext(0, 194)
+                .placeAcross(214).parties(9169, 11711).build();
+        Rate roadOperation = SearchFixture.dropOff(800).placeTo(214).placeAcross(214).build();
+
+        RailUnit railUnit = new RailUnit(RateSet.of(List.of(rail)));
+        RoadUnit roadUnit = new RoadUnit(RateSet.of(List.of(road)),
+                new DropOffUnit(RateSet.of(List.of(roadOperation))));
+
+        assertTrue(railUnit.connections(seaWithoutCharterer, REQUEST, PARAMETERS).isEmpty());
+        assertTrue(roadUnit.connections(seaWithoutCharterer, REQUEST, PARAMETERS).isEmpty());
+
+        List<RouteCandidate> actual = joint(
+                RateSet.of(List.of()),
+                RateSet.of(List.of(seaWithoutCharterer)), RateSet.of(List.of(rail)),
+                RateSet.of(List.of(roadOperation)), RateSet.of(List.of()),
+                RateSet.of(List.of()), RateSet.of(List.of(road))).search(REQUEST, PARAMETERS);
+        assertTrue(actual.isEmpty());
+    }
+
+    @Test
+    void keepsJointInputInternalToTheSearchPackage() throws Exception {
+        assertFalse(Modifier.isPublic(JointSearchOrchestrator.class.getModifiers()));
+        assertFalse(Modifier.isPublic(RouteCandidate.class.getModifiers()));
+        assertFalse(Modifier.isPublic(RoadUnit.class.getModifiers()));
+        assertFalse(Modifier.isPublic(RoadConnection.class.getModifiers()));
+        assertFalse(Modifier.isPublic(SingleRateUnit.class.getModifiers()));
+        assertFalse(Modifier.isPublic(DropOffUnit.class
+                .getDeclaredMethod("operationsAt", int.class, SearchParameters.class)
+                .getModifiers()));
     }
 
     private static RouteCandidate candidate(List<Integer> types, List<Integer> ids, String key,

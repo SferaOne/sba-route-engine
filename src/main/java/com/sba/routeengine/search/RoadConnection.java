@@ -9,9 +9,9 @@ import java.util.Set;
  * <p>ALT-04: the operation does not change the pair identity or interval; one pair carries every
  * admissible Drop Off ID and the operation place is the Road origin.
  */
-public record RoadConnection(Rate road, Set<Integer> dropOffIds) {
+record RoadConnection(Rate road, Set<Integer> dropOffIds) {
 
-    public RoadConnection {
+    RoadConnection {
         Objects.requireNonNull(road, "road");
         Objects.requireNonNull(dropOffIds, "dropOffIds");
         if (dropOffIds.isEmpty()) {
