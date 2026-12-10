@@ -34,9 +34,12 @@ public record Rate(
         Integer currencyId,
         String curCode) {
 
+    public static final int DIRECT = 952;
+    public static final int END_TO_END = 519;
     public static final int SEA = 215;
     public static final int RAIL = 214;
     public static final int DROP_OFF = 259;
     public static final int SOC_SEA = 995;
     public static final int RENT = 996;
+    public static final int ROAD = 1222;
 }

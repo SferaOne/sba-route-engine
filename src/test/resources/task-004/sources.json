@@ -1,0 +1,164 @@
+{
+  "scenario": "TASK-004-alternative-topologies",
+  "buildMoment": "2024-04-05T00:00:00+03:00",
+  "request": {
+    "placeFrom": 2,
+    "placeFromExtId": null,
+    "placeTo": 72,
+    "unitType": 8
+  },
+  "parameters": {
+    "dropOffDeliveryType": 259,
+    "agentChartererId": 8332,
+    "fullNakCharterers": []
+  },
+  "controlledMissingValues": {
+    "clientId": 0,
+    "isAgent": false,
+    "conditionId": 0
+  },
+  "sources": [
+    {
+      "key": "direct",
+      "path": "reference/datasets/direct/vw_prc_static_rate_202612031228.csv",
+      "sha256": "a97bbcb43cb42e14ba635852e02ccaec29dc9e53f5fa714c93172edcee932078",
+      "deliveryType": 952,
+      "rows": 43623,
+      "role": "Direct single rates of the saved snapshot, delivery_type 952"
+    },
+    {
+      "key": "endtoend",
+      "path": "reference/datasets/endtoend/vw_prc_static_rate_202612031225.csv",
+      "sha256": "fa166a7223a8e1d879e9ac1b9b45f3c4a52a5e731f23a24911d910df33d158fe",
+      "deliveryType": 519,
+      "rows": 39900,
+      "role": "End-to-end single rates of the saved snapshot, delivery_type 519"
+    },
+    {
+      "key": "car",
+      "path": "reference/datasets/car/vw_prc_static_rate_202612031204.csv",
+      "sha256": "8827e4d648af9aef5a39864ce327d59379311e63c68f746ea664f3f76cd11565",
+      "deliveryType": 1222,
+      "rows": 4206,
+      "role": "Road rates of the saved snapshot, delivery_type 1222"
+    },
+    {
+      "key": "sea",
+      "path": "reference/datasets/sea/vw_prc_static_rate_202612031215.csv",
+      "sha256": "97165415d626faa2ca21899c670e08ab1fd6bc892301f7fc1011e80baab81115",
+      "deliveryType": 215,
+      "rows": 191270,
+      "role": "Sea rates of the saved snapshot, delivery_type 215"
+    },
+    {
+      "key": "rail",
+      "path": "reference/datasets/rail/vw_prc_static_rate_202612031309.csv",
+      "sha256": "6db18bb359447819d5b51e2fedffbfc272afdd0d030a6986c81061f55c6fc11d",
+      "deliveryType": 214,
+      "rows": 16779,
+      "role": "Rail rates of the saved snapshot, delivery_type 214"
+    },
+    {
+      "key": "dropoff",
+      "path": "reference/datasets/dropoff/vw_prc_static_rate_202612031224.csv",
+      "sha256": "eafba17ea412b0619372e24f4dd4c390f65629ab4112c6e35a46591407971a27",
+      "deliveryType": 259,
+      "rows": 22784,
+      "role": "Drop Off rates of the saved snapshot, delivery_type 259"
+    },
+    {
+      "key": "socsea",
+      "path": "reference/datasets/socsea/vw_prc_static_rate_202612031232.csv",
+      "sha256": "b43fdfdd0fd2887266c8afa694a7703fd54ef23bc0cf94471d47f1a6a68e7012",
+      "deliveryType": 995,
+      "rows": 60327,
+      "role": "SOC Sea rates of the saved snapshot, delivery_type 995"
+    },
+    {
+      "key": "rent",
+      "path": "reference/datasets/rent/vw_prc_static_rate_202612031236.csv",
+      "sha256": "2ea7338fb7793c270af4dab1062db41d5d629be9f3990da19cff99b03244e88e",
+      "deliveryType": 996,
+      "rows": 110716,
+      "role": "SOC Rent rates of the saved snapshot, delivery_type 996"
+    }
+  ],
+  "expectedTree": {
+    "path": "reference/expected-results/prc_rate_tree_202612031324.csv",
+    "sha256": "4b301e2b040bdc23e8b2b049e66eec731ebd980dfbc733573d867eef4e240d6a",
+    "rows": 176856,
+    "directRows": 1644,
+    "endToEndRows": 495,
+    "seaRoadRows": 9378,
+    "seaRoadWithOperation": 9339,
+    "seaRoadWithoutOperation": 39,
+    "controls": {
+      "direct": {
+        "rateId": 1838911,
+        "treeId": 7372,
+        "key": "923067f2fbad43c4cb6631dbbfdae021",
+        "dateFrom": "2024-04-01",
+        "dateTo": "2024-04-30"
+      },
+      "endToEnd": {
+        "rateId": 1815422,
+        "treeId": 10841,
+        "key": "a05baa800e01c78214485d7fda3f56e7",
+        "dateFrom": "2024-04-01",
+        "dateTo": "2024-04-15"
+      },
+      "seaRoad": {
+        "seaId": 1828033,
+        "roadId": 1813157,
+        "dropOffId": 1828039,
+        "treeId": 17148,
+        "key": "1642435f68033c3bf93ea7727e1f320c",
+        "dateFrom": "2024-04-01",
+        "dateTo": "2024-04-30",
+        "roadPlaceFrom": 59,
+        "requestPlaceTo": 72,
+        "unitType": 8
+      },
+      "seaRoadWithoutOperation": {
+        "seaId": 1814097,
+        "roadId": 1813095,
+        "treeId": 72222,
+        "key": "17b5d02cf96e91b23b312cc78c9298eb",
+        "dateFrom": "2024-04-01",
+        "dateTo": "2024-04-30",
+        "requestPlaceTo": 85,
+        "unitType": 6
+      }
+    },
+    "requestSlice": {
+      "direct": 10,
+      "endToEnd": 2,
+      "seaRoad": 58,
+      "observedSeaRoad": 55,
+      "observedSeaRoadWithoutOperation": 1,
+      "knownExtraPairs": [
+        [1828000, 1813175],
+        [1828123, 1813157],
+        [1828135, 1813160]
+      ]
+    }
+  },
+  "expectedJson": {
+    "path": "reference/expected-results/result.json",
+    "sha256": "96ed11cec6ae905621157f0ef60a289267c1358231859063b6482a33f06b4319",
+    "objects": 254,
+    "newVariants": {
+      "direct": 10,
+      "endToEnd": 2,
+      "seaRoad": 38
+    },
+    "oldBranches": {
+      "seaRailDropOff": 108,
+      "socSeaRailRent": 96
+    },
+    "seaRoadBasePlaceTo": {
+      "59": 17,
+      "65": 21
+    }
+  }
+}

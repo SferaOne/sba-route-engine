@@ -40,9 +40,13 @@ public record Candidate(
     }
 
     static String keyFor(int seaId, int railId) {
+        return keyOf(seaId + "," + railId);
+    }
+
+    static String keyOf(String value) {
         try {
             MessageDigest digest = MessageDigest.getInstance("MD5");
-            byte[] hash = digest.digest((seaId + "," + railId).getBytes(StandardCharsets.UTF_8));
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash);
         } catch (Exception e) {
             throw new IllegalStateException("MD5 is unavailable", e);

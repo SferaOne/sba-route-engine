@@ -23,7 +23,12 @@ public class DropOffUnit {
 
     /** Reverse branch entry point: Drop Off rows available from the requested destination. */
     public List<Rate> atDestination(SearchRequest request, SearchParameters parameters) {
-        return rates.withPlaceTo(request.placeTo()).stream()
+        return operationsAt(request.placeTo(), parameters);
+    }
+
+    /** Drop Off rows available at one place, independent of the branch that anchors them. */
+    public List<Rate> operationsAt(int placeTo, SearchParameters parameters) {
+        return rates.withPlaceTo(placeTo).stream()
                 .filter(rate -> rate.deliveryType() == parameters.dropOffDeliveryType())
                 .toList();
     }
