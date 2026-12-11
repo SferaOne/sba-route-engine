@@ -413,6 +413,40 @@ class Task007SequentialStrategyTest {
                 narrowed.counters(List.of(215, 214)), "sequential counters of a narrowed joint");
     }
 
+    @Test
+    void countsPartiallyOverlappingRailJointByTheUnionOfInspectedRates() {
+        Rate sea = SearchFixture.sea(29).build();
+        Rate admitted = SearchFixture.rail(245).placeAcross(214).build();
+        Rate droppedByEquipment = SearchFixture.rail(246).unit(77).placeAcross(214).build();
+        Rate addedByOverride = SearchFixture.rail(247).unit(77).placeAcross(215).build();
+        Rate operation = SearchFixture.dropOff(381).placeAcross(214).build();
+
+        // super visits 245 and 246 and returns 245; the override adds 247 from another part of the
+        // snapshot, so the stage really inspects three distinct rates and admits one continuation.
+        RailUnit rail = new RailUnit(RateSet.of(List.of(admitted, droppedByEquipment))) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                List<Rate> fromSuper = super.connections(ignored, ignoredRequest, ignoredParameters);
+                return List.of(fromSuper.get(0), addedByOverride);
+            }
+        };
+        JointSearchOrchestrator joint = joint(new SeaUnit(RateSet.of(List.of(sea))), rail,
+                new DropOffUnit(RateSet.of(List.of(operation))));
+
+        SearchRun active = joint.run(REQUEST, PARAMETERS, SearchStrategy.ACTIVE);
+        assertEquals(1, active.candidates().size(), "place_across admits only the 245 pair");
+        assertEquals(List.of(29, 245), active.candidates().get(0).rateIds());
+        assertEquals(new SearchCounters.Snapshot(1, 1, 3, 1, 3, 3, 1, 0, 1),
+                active.counters(List.of(215, 214)), "active counters of a partial overlap");
+
+        SearchRun sequential = joint.run(REQUEST, PARAMETERS, SearchStrategy.SEQUENTIAL);
+        assertEquals(1, sequential.candidates().size(), "only the 245 pair has a Drop Off operation");
+        assertEquals(List.of(29, 245), sequential.candidates().get(0).rateIds());
+        assertEquals(new SearchCounters.Snapshot(1, 1, 3, 2, 3, 2, 2, 1, 1),
+                sequential.counters(List.of(215, 214)), "sequential counters of a partial overlap");
+    }
+
     private static SearchRun smallScenario(SearchStrategy strategy) {
         Rate sea = SearchFixture.sea(1).build();
         Rate first = SearchFixture.rail(200).placeAcross(214).build();

@@ -24,8 +24,9 @@ public class RailUnit {
     /**
      * TASK-002 joint plus the {@code place_across} values admitted by the Drop Off branch.
      *
-     * <p>The additional filter is part of the same Rail local stage: the examined rows are the ones
-     * the joint returned, and the passed rows are the ones left after {@code place_across}.
+     * <p>The additional filter is part of the same Rail local stage: every row the joint returned
+     * was already examined by the joint, and the passed rows are the ones left after
+     * {@code place_across}.
      */
     public List<Rate> connections(Rate sea, SearchRequest request, Set<Integer> allowedPlaceAcross,
             SearchParameters parameters) {
@@ -38,7 +39,7 @@ public class RailUnit {
                         && allowedPlaceAcross.contains(rate.placeAcross()))
                 .toList();
         stage.reconcile(examinedBefore, passedBefore,
-                Math.max(stage.examinedCount() - examinedBefore, common.size()), accepted.size());
+                stage.examinedCount() - examinedBefore, accepted.size());
         return accepted;
     }
 
@@ -46,16 +47,34 @@ public class RailUnit {
      * The common M-01–M-04 joint as one Rail local stage.
      *
      * <p>{@link #connections(Rate, SearchRequest, SearchParameters)} stays virtual, so an override is
-     * observed. An override may return rows it never visited, therefore the stage is reconciled with
-     * the actual output: every returned row is examined and admitted once.
+     * observed. An override may return rows it never visited and may visit rows it does not return,
+     * therefore the stage is reconciled with the union of both sets: each rate really inspected by
+     * this call is counted once, and every returned row is an admitted continuation.
      */
     List<Rate> joint(Rate sea, SearchRequest request, SearchParameters parameters) {
         SearchCounters.Stage stage = SearchCounters.continuationsStage();
         long examinedBefore = stage.examinedCount();
         long passedBefore = stage.passedCount();
-        List<Rate> common = connections(sea, request, parameters);
+        if (getClass() == RailUnit.class) {
+            // The accepted joint visits the whole bucket and returns a subset of it, so the recorded
+            // delta already is the union and no trace is needed on the standard path.
+            List<Rate> common = connections(sea, request, parameters);
+            stage.reconcile(examinedBefore, passedBefore,
+                    stage.examinedCount() - examinedBefore, common.size());
+            return common;
+        }
+        stage.traceExamined();
+        List<Rate> common;
+        try {
+            common = connections(sea, request, parameters);
+        } catch (RuntimeException | Error failure) {
+            stage.stopTrace();
+            throw failure;
+        }
+        Set<Integer> visited = stage.stopTrace();
+        long revisited = common.stream().filter(rate -> visited.contains(rate.id())).count();
         stage.reconcile(examinedBefore, passedBefore,
-                Math.max(stage.examinedCount() - examinedBefore, common.size()), common.size());
+                visited.size() + common.size() - revisited, common.size());
         return common;
     }
 
@@ -71,7 +90,7 @@ public class RailUnit {
         }
         SearchCounters.Stage stage = SearchCounters.continuationsStage();
         return rates.withPlaceFrom(sea.placeTo()).stream()
-                .peek(rate -> stage.examined())
+                .peek(stage::examined)
                 .filter(rate -> rate.deliveryType() == Rate.RAIL)
                 .filter(rate -> rate.unitType() == sea.unitType())
                 .filter(rate -> SeaUnit.normalized(rate.isAlarm())

@@ -12,17 +12,17 @@ diff against the base is the earlier workflow approval record, not a candidate c
 | File | Change |
 | --- | --- |
 | `src/main/java/com/sba/routeengine/search/SearchStrategy.java` | New package-private `ACTIVE` / `SEQUENTIAL` choice. |
-| `src/main/java/com/sba/routeengine/search/SearchCounters.java` | New local counters: root, continuation and local Drop Off/Rent stages; Merge attempts, rejections and result candidates. All counters and the snapshot are `long` so repeated stage calls cannot overflow. A virtual step is reconciled with its actual output (`examinedCount`, `passedCount`, `reconcile`). Parallel branches use separate instances merged after both finish. |
+| `src/main/java/com/sba/routeengine/search/SearchCounters.java` | New local counters: root, continuation and local Drop Off/Rent stages; Merge attempts, rejections and result candidates. All counters and the snapshot are `long` so repeated stage calls cannot overflow. A virtual step is reconciled with the union of the rates it really inspected and the rows it returned (`examined(Rate)`, `examinedCount`, `passedCount`, `traceExamined`, `stopTrace`, `reconcile`). Parallel branches use separate instances merged after both finish. |
 | `src/main/java/com/sba/routeengine/search/SearchRun.java` | New immutable result of one strategy: full candidate list plus a counter snapshot for each of the five topologies. |
 | `src/main/java/com/sba/routeengine/search/JointSearchOrchestrator.java` | `search` now delegates to the active run; new package-private `run(request, parameters, strategy)` composes the five topologies and records separate counters. Single 952/519 candidates are counted without a Merge attempt. |
 | `src/main/java/com/sba/routeengine/search/SearchOrchestrator.java` | Added the internal strategy entry. The active path keeps the two virtual-thread branches, early `place_across` binding and unchanged failure propagation. The sequential path uses `SeaUnit.roots`, the common `RailUnit.joint` and only then loads the destination catalog once, on the first admitted pair, and reuses that selection for the rest of the request. |
 | `src/main/java/com/sba/routeengine/search/SeaUnit.java`, `SingleRateUnit.java` | Root-stage counters; public results unchanged. |
-| `src/main/java/com/sba/routeengine/search/RailUnit.java` | The common joint stays virtual in `connections(sea, request, parameters)` and is wrapped by `joint(...)`, which reconciles the Rail local stage with the actual joint output: every returned row is examined and admitted once, even when an override returns rows it never visited. The four-argument joint calls `joint(...)` and then applies `place_across`, reconciling the same stage again so the passed count equals the admitted continuations. |
+| `src/main/java/com/sba/routeengine/search/RailUnit.java` | The common joint stays virtual in `connections(sea, request, parameters)` and is wrapped by `joint(...)`. For an overriding subclass the wrapper traces the rates the joint really inspected and reconciles the Rail stage with the union of the inspected and the returned rows, so a partially overlapping override counts each distinct rate once. On the standard path (`getClass() == RailUnit.class`) the recorded delta already is that union, so no trace is allocated. The four-argument joint calls `joint(...)` and then applies `place_across`, keeping the examined count and setting the passed count to the admitted continuations. |
 | `src/main/java/com/sba/routeengine/search/DropOffUnit.java` | Local Drop Off selection and compatibility counters; matching counts a passed operation only when a distinct operation ID is admitted. |
 | `src/main/java/com/sba/routeengine/search/RoadUnit.java` | Accepted Sea → Road search with continuation counters; a Merge attempt is recorded after the local joint and before operation filtering, then a candidate or rejection. |
 | `src/main/java/com/sba/routeengine/search/SocSearchOrchestrator.java` | Accepted SOC search with Merge attempt/candidate/rejection counters; it now enters the Rail stage through `RailUnit.joint`, so an overridden joint is accounted by its actual output. The TASK-003 ambiguity exception is unchanged. |
 | `src/main/java/com/sba/routeengine/search/RentUnit.java` | Local Rent direction and pair-selection counters; direction results and matching results are unchanged. |
-| `src/test/java/com/sba/routeengine/search/Task007SequentialStrategyTest.java` | New isolated tests for sequential rules, the agreed small counter scenario, SOC counters, single candidates, skipped stages, the overridden Rail joint in both override forms and both strategies, lazy destination loading and `long` counter accumulation. 17 tests. |
+| `src/test/java/com/sba/routeengine/search/Task007SequentialStrategyTest.java` | New isolated tests for sequential rules, the agreed small counter scenario, SOC counters, single candidates, skipped stages, the overridden Rail joint in all three override forms and both strategies (including a partial overlap of inspected and returned rows), lazy destination loading and `long` counter accumulation. 18 tests. |
 | `src/test/java/com/sba/routeengine/search/Task007ReferenceComparisonTest.java` | New accepted-snapshot comparison: 11 digests, standard/instrumented active equality, full 330 multiset, 253/735 public matrix, 77 outside candidates, order-independent field/multiplicity diagnostics and real control pairs. 8 tests. |
 | `specs/TASK-007/implementation.md` | This report. |
 
@@ -41,18 +41,18 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 | Command | Exit | Actual result |
 | --- | ---: | --- |
-| `python3 "$HOME/.workflow/workflow.py" check TASK-007` | 0 | `APPROVED` (attempt 1); `REWORK_REQUIRED` (attempt 2); `REWORK_REQUIRED`, attempt 2 (attempt 3) |
+| `python3 "$HOME/.workflow/workflow.py" check TASK-007` | 0 | `APPROVED` (attempt 1); `REWORK_REQUIRED` attempt 2, attempt 3 and attempt 4 (attempts 2–4) |
 | `java -version` | 0 | Corretto 21.0.5, OpenJDK 21.0.5+11-LTS |
 | `./gradlew --version` | 0 | Gradle 8.12.1; launcher JVM 21.0.5 |
-| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 45s`; JUnit XML: 24 suites, 193 tests, 0 failures, 0 errors, 0 skipped |
-| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task007*Test' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 5s`; 2 suites, 25 tests, 0 failures, 0 errors, 0 skipped |
+| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 1m 1s`; JUnit XML: 24 suites, 194 tests, 0 failures, 0 errors, 0 skipped |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task007*Test' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 6s`; 2 suites, 26 tests, 0 failures, 0 errors, 0 skipped |
 | `./gradlew --offline test --tests 'com.sba.routeengine.search.Task006PublicRatesTest' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 6s`; 1 suite, 8 tests, 0 failures, 0 errors, 0 skipped |
-| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 47s`; 24 suites, 193 tests, 0 failures, 0 errors, 0 skipped; baseline 22 suites / 168 tests, TASK-007 2 suites / 25 tests |
+| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 48s`; 24 suites, 194 tests, 0 failures, 0 errors, 0 skipped; baseline 22 suites / 168 tests, TASK-007 2 suites / 26 tests |
 | `git diff --check` | 0 | no whitespace errors |
 | `git diff --check 937781028af3b6e645a3a19718344fb2a0e13118` | 0 | no whitespace errors against the approved base |
-| `git rev-parse HEAD` | 0 | `3b6041981d3d2e815754c7616ace1b9e637c24c6` (attempt-2 review record); `status.candidate` is `ea3cc03a4ef52f6dcb248bb35fdb8c387b72b7f7` |
+| `git rev-parse HEAD` | 0 | `9dae5fb06e8443253b816b82c0a36150ee3e8df9` (attempt-3 candidate, also `status.candidate`) |
 | `git diff --name-status 937781028af3b6e645a3a19718344fb2a0e13118` | 0 | only the allowed `src/main/java/.../search` files, the two new TASK-007 tests, `implementation.md`, `review.md` and workflow `status.json`; no baseline test/resource/build/dependency change |
-| `git status --short` | 0 | seven modified files of this attempt: four search sources (`RailUnit`, `SearchCounters`, `SearchOrchestrator`, `SocSearchOrchestrator`), `Task007SequentialStrategyTest`, this report and the workflow-managed `status.json` |
+| `git status --short` | 0 | six modified files of this attempt: `RailUnit`, `SearchCounters`, `Task007SequentialStrategyTest`, this report, the review record and the workflow-managed `status.json` |
 
 TDD checkpoints observed while implementing:
 
@@ -78,11 +78,16 @@ TDD checkpoints observed while implementing:
   `countsOverriddenRailJointByItsActualOutput` and
   `countsSequentialOverriddenRailJointByItsActualOutput` fail together with four counter tests
   (`17 tests completed, 6 failed`); the file was restored and the suite was green again.
+- The partial-overlap finding of attempt 3 was reproduced the same way: replacing the union of the
+  inspected and returned rows with `Math.max` in a temporary working copy made
+  `countsPartiallyOverlappingRailJointByTheUnionOfInspectedRates` fail with
+  `continuationsExamined` `3` expected and `2` actual — the exact value the review reported — while
+  the other 17 tests stayed green. The file was restored and the suite was green again.
 
 The full JUnit XML is under `build/test-results/test/TEST-*.xml`. The accepted baseline suite counts
 are unchanged: `SearchOrchestratorTest` 11 (including parallel execution and failure propagation),
 `Task006PublicRatesTest` 8, and the other 20 baseline suites for 149 tests; 22 baseline suites /
-168 tests in total. The two new suites add 8 + 17 = 25 tests, giving 193.
+168 tests in total. The two new suites add 8 + 18 = 26 tests, giving 194.
 
 ## 3. AC evidence
 
@@ -238,11 +243,15 @@ Observations:
   counters.
 - Repeated runs return the same counters, as checked by `active == activeAgain` and
   `sequential == sequentialAgain`.
+- The overridden common Rail joint is counted by the union of the rates it really inspected and the
+  rows it returned, in all three override forms and in both strategies; see sections 7 and 8 for the
+  probes and their expected values. The accepted snapshot does not override the joint, so its
+  counters are unaffected.
 
 ### AC-005 — baseline, new tests, commands and protected paths — PASS
 
 - `clean build` and the full offline `test --rerun-tasks` both exit 0.
-- JUnit XML after the full run: 24 suites / 193 tests / 0 failures / 0 errors / 0 skipped. The
+- JUnit XML after the full run: 24 suites / 194 tests / 0 failures / 0 errors / 0 skipped. The
   relevant files are `TEST-com.sba.routeengine.search.Task007ReferenceComparisonTest.xml`,
   `TEST-com.sba.routeengine.search.Task007SequentialStrategyTest.xml`,
   `TEST-com.sba.routeengine.search.Task006PublicRatesTest.xml` and
@@ -250,14 +259,14 @@ Observations:
 - Baseline portion: 22 suites / 168 tests, including `Task006PublicRatesTest` 8 and
   `SearchOrchestratorTest` 11. No baseline test file was modified.
 - TASK-007 portion: `Task007ReferenceComparisonTest` 8 tests and
-  `Task007SequentialStrategyTest` 17 tests; all 25 pass.
+  `Task007SequentialStrategyTest` 18 tests; all 26 pass.
 - `git diff --check` exits 0, and so does `git diff --check` against the approved base.
   `git diff --name-status 937781028af3b6e645a3a19718344fb2a0e13118` contains only the allowed search
   production files, the two new TASK-007 tests, `implementation.md`, `review.md` and the
   workflow-managed `status.json`. There are no changes under `src/test/resources`,
   `src/main/resources`, `build.gradle`, `settings.gradle` or the dependency declarations.
-- The rework working tree is uncommitted on top of the attempt-2 review record `3b60419`; no commit
-  or push was made and `status.json` was not edited by this implementation.
+- The rework working tree is uncommitted on top of the attempt-3 candidate `9dae5fb`; no commit or
+  push was made and `status.json` was not edited by this implementation.
 
 ## 4. Deviations / CR / blockers
 
@@ -297,12 +306,12 @@ Limits of the evidence:
 
 ## 5. Outcome
 
-**COMPLETED (rework attempt 3)** — the sequential Sea → Rail strategy is implemented and compared
+**COMPLETED (rework attempt 4)** — the sequential Sea → Rail strategy is implemented and compared
 with the accepted active strategy on the approved snapshot. Both return the same 330-candidate
 multiset with the same 253-key / 735-detail public slice and the same 77 outside candidates; the
-counters match the agreed small scenario, follow the actual output of the virtual Rail joint in both
-override forms and are repeatable; the accepted 168-test baseline, including the 8 TASK-006 tests,
-still passes with all 25 TASK-007 tests.
+counters follow the actual work of the virtual Rail joint for every override form, including a
+partial overlap of inspected and returned rows, and are repeatable; the accepted 168-test baseline,
+including the 8 TASK-006 tests, still passes with all 26 TASK-007 tests.
 
 ## 6. Rework attempt 2 — review findings
 
@@ -367,3 +376,60 @@ accepted-snapshot counters are unchanged: `[215, 214]` ACTIVE `700806/139`, SEQU
 counters, so the reconciliation is neutral for the accepted implementation. Disabling the
 reconciliation in a temporary working copy makes both new tests fail, so they are sensitive to the
 finding.
+
+## 8. Rework attempt 4 — AC-004 counter union
+
+The attempt-3 review record (verdict `REWORK_REQUIRED`, one P2 finding on AC-004, no CR) reports that
+`Math.max` loses examinations when the inspected and the returned rows only partially overlap:
+
+- the probe `Review007Supplement` lets `super.connections` inspect Rail `245` and `246`, drops `246`
+  by equipment and returns `245`; the override appends `247` from another part of the same snapshot;
+- the outer `place_across` filter then inspects `245` and `247` and admits only `245`, which forms the
+  single candidate `29,245` with operation `381`;
+- three distinct rates are inspected in one local stage, so the expectation is examined `3`,
+  passed `1`, Merge `1`, while the candidate produced `2 / 1 / 1`.
+
+**Cause.** `Math.max(recordedDelta, outputSize)` compares two sizes and cannot see that the inspected
+set and the returned set overlap only partially: `2` inspected rows inside `super` and `2` returned
+rows gave `max(2, 2) = 2` instead of the union size `3`.
+
+**Fix.** The Rail stage now counts the union of the rates really inspected by the virtual call and
+the rows it returned:
+
+- `SearchCounters.Stage` gains `examined(Rate)`, which records the identity of the inspected rate
+  while a trace is open, plus `traceExamined()` / `stopTrace()`;
+- `RailUnit.joint` opens a trace, calls the virtual `connections`, and reconciles the stage with
+  `visited + returned − revisited`, where `revisited` is the number of returned rows already
+  inspected inside the call. The passed count is the returned row count;
+- `RailUnit.connections(sea, request, allowedPlaceAcross, parameters)` keeps the examined count of
+  `joint` — every row it filters was already inspected — and sets the passed count to the admitted
+  rows;
+- the standard path (`getClass() == RailUnit.class`) allocates no trace, because the accepted joint
+  inspects the whole bucket and returns a subset of it, so the recorded delta already equals the
+  union. This keeps the active production search free of the extra allocation.
+
+| Probe | Expected | Actual |
+| --- | --- | --- |
+| ACTIVE, partial overlap (`245`, `246` inspected, `245` + `247` returned, `245` admitted) | `1,1,3,1,3,3,1,0,1` | matches |
+| SEQUENTIAL, partial overlap (`245` admitted, `247` rejected by `place_across`) | `1,1,3,2,3,2,2,1,1` | matches |
+| ACTIVE, override returns two rows, one passes `place_across` | `1,1,2,1,3,3,1,0,1` | matches |
+| ACTIVE, override calls `super` and keeps one of two rows | `1,1,2,1,3,3,1,0,1` | matches |
+| SEQUENTIAL, override returns two rows | `1,1,2,2,3,2,2,1,1` | matches |
+| SEQUENTIAL, override calls `super` and keeps one row | `1,1,2,1,2,2,1,0,1` | matches |
+
+Counters are shown as `roots examined/passed, continuations examined/passed, operations
+examined/passed, Merge attempts/rejections/candidates`. The first row is exactly the expectation the
+review states for the partially overlapping override.
+
+**Evidence.** `Task007SequentialStrategyTest.countsPartiallyOverlappingRailJointByTheUnionOfInspectedRates`
+covers both strategies on the partial overlap and asserts `3/1` for ACTIVE and `3/2` for SEQUENTIAL
+with one candidate each. Replacing the union with `Math.max` in a temporary working copy makes this
+test fail with `continuationsExamined` `3` expected and `2` actual, which is the reported defect, and
+the other 17 tests of the suite stay green.
+
+**AC-004 status.** All previously agreed counter expectations still hold unchanged: the isolated small
+scenario gives ACTIVE `1,1,3,2,12,8,2,1,1` and SEQUENTIAL `1,1,3,3,12,5,3,2,1`; the accepted snapshot
+gives the same per-topology values as before (`[215, 214]` ACTIVE `700806/139`, SEQUENTIAL
+`730716/139`, `[995, 214]` `452256/121`, `[215, 1222]` `153522/59`, `952` `0/0`, `519` `0/0`), and the
+merge sum `attempts = candidates + rejections` holds for every composite topology. Counters remain
+`long`, so 2 147 483 648 examinations still produce a valid snapshot.

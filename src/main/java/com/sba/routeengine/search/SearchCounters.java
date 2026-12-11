@@ -37,6 +37,14 @@ final class SearchCounters {
 
         void passed();
 
+        /**
+         * Records one examined rate. The identity is kept while a trace is open, so a caller that
+         * wraps a virtual step can count every distinct rate it really visited exactly once.
+         */
+        default void examined(Rate rate) {
+            examined();
+        }
+
         /** Examined records of this stage so far; the mark taken before a virtual step. */
         default long examinedCount() {
             return 0;
@@ -47,11 +55,19 @@ final class SearchCounters {
             return 0;
         }
 
+        /** Starts recording the identities of the rates examined from now on. */
+        default void traceExamined() {
+        }
+
+        /** Stops recording and returns the identities examined since {@link #traceExamined()}. */
+        default java.util.Set<Integer> stopTrace() {
+            return java.util.Set.of();
+        }
+
         /**
-         * Aligns the records recorded since the given marks with the actual output of a virtual
-         * step. An override may return rows it never visited and may drop rows the joint admitted,
-         * so the examined delta never falls below the returned rows and the passed delta becomes
-         * the output of the step.
+         * Aligns the records recorded since the given marks with the actual work of a virtual step.
+         * An override may return rows it never visited, so the examined delta becomes the union of
+         * the visited and the returned rows and the passed delta becomes the step output.
          */
         default void reconcile(long examinedBefore, long passedBefore, long examined, long passed) {
         }
@@ -172,10 +188,19 @@ final class SearchCounters {
     private static final class Counter implements Stage {
         private long examined;
         private long passed;
+        private java.util.Set<Integer> traced;
 
         @Override
         public void examined() {
             examined++;
+        }
+
+        @Override
+        public void examined(Rate rate) {
+            examined++;
+            if (traced != null) {
+                traced.add(rate.id());
+            }
         }
 
         @Override
@@ -194,12 +219,21 @@ final class SearchCounters {
         }
 
         @Override
+        public void traceExamined() {
+            traced = new java.util.HashSet<>();
+        }
+
+        @Override
+        public java.util.Set<Integer> stopTrace() {
+            java.util.Set<Integer> result = traced == null ? java.util.Set.of() : traced;
+            traced = null;
+            return result;
+        }
+
+        @Override
         public void reconcile(long examinedBefore, long passedBefore, long examinedTarget,
                 long passedTarget) {
-            long recorded = this.examined - examinedBefore;
-            if (examinedTarget > recorded) {
-                this.examined += examinedTarget - recorded;
-            }
+            this.examined = examinedBefore + examinedTarget;
             this.passed = passedBefore + passedTarget;
         }
 
