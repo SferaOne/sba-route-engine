@@ -125,10 +125,13 @@ public final class SearchOrchestrator {
         if (seaRoots.isEmpty()) {
             return List.of();
         }
-        List<Rate> destinationOperations = dropOff.atDestination(request, parameters);
+        List<Rate> destinationOperations = null;
         List<Candidate> candidates = new ArrayList<>();
         for (Rate seaRate : seaRoots) {
             for (Rate railRate : rail.connections(seaRate, request, parameters)) {
+                if (destinationOperations == null) {
+                    destinationOperations = dropOff.atDestination(request, parameters);
+                }
                 SearchCounters.mergeAttempt();
                 Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, destinationOperations);
                 if (dropOffIds.isEmpty()) {

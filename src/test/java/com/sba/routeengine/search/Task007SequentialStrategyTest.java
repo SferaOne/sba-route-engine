@@ -3,10 +3,13 @@ package com.sba.routeengine.search;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -220,6 +223,149 @@ class Task007SequentialStrategyTest {
                 sequential.counters(List.of(995, 214)));
     }
 
+    @Test
+    void standardEntryHonorsOverriddenCommonRailJoint() {
+        Rate sea = SearchFixture.sea(29).build();
+        Rate rail = SearchFixture.rail(245).build();
+        Rate operation = SearchFixture.dropOff(381).build();
+
+        RailUnit emptyOverride = new RailUnit(RateSet.of(List.of(rail))) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                return List.of();
+            }
+        };
+        SearchOrchestrator withEmptyOverride = new SearchOrchestrator(
+                new SeaUnit(RateSet.of(List.of(sea))), emptyOverride,
+                new DropOffUnit(RateSet.of(List.of(operation))));
+        assertTrue(withEmptyOverride.search(REQUEST, PARAMETERS).isEmpty(),
+                "an empty override must suppress the original Rail rows");
+
+        RailUnit suppliedOverride = new RailUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                return List.of(rail);
+            }
+        };
+        SearchOrchestrator withSuppliedOverride = new SearchOrchestrator(
+                new SeaUnit(RateSet.of(List.of(sea))), suppliedOverride,
+                new DropOffUnit(RateSet.of(List.of(operation))));
+        List<Candidate> candidates = withSuppliedOverride.search(REQUEST, PARAMETERS);
+        assertEquals(1, candidates.size(), "the override supplies the admitted pair");
+        assertEquals(29, candidates.get(0).seaId());
+        assertEquals(245, candidates.get(0).railId());
+        assertEquals(Set.of(381), candidates.get(0).dropOffIds());
+    }
+
+    @Test
+    void sequentialLoadsDestinationOnlyAfterAnAdmittedPair() {
+        Rate root = SearchFixture.sea(29)
+                .dates(LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 20)).build();
+        Rate rail = SearchFixture.rail(248).unit(77).build();
+        List<String> trace = new ArrayList<>();
+        RailUnit rails = new RailUnit(RateSet.of(List.of(rail))) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                trace.add("Rail");
+                return super.connections(ignored, ignoredRequest, ignoredParameters);
+            }
+        };
+        DropOffUnit catalog = new DropOffUnit(RateSet.of(List.of(
+                SearchFixture.dropOff(381).build()))) {
+            @Override
+            public List<Rate> atDestination(SearchRequest ignored, SearchParameters ignoredParameters) {
+                trace.add("Drop Off");
+                return super.atDestination(ignored, ignoredParameters);
+            }
+        };
+
+        SearchRun run = joint(new SeaUnit(RateSet.of(List.of(root))), rails, catalog)
+                .run(REQUEST, PARAMETERS, SearchStrategy.SEQUENTIAL);
+
+        assertTrue(run.candidates().isEmpty(), "incompatible Rail equipment excludes the pair");
+        assertEquals(List.of("Rail"), trace, "Drop Off is not read without an admitted pair");
+        assertEquals(new SearchCounters.Snapshot(1, 1, 1, 0, 0, 0, 0, 0, 0),
+                run.counters(List.of(215, 214)));
+    }
+
+    @Test
+    void sequentialLoadsDestinationOnceAndReusesIt() {
+        Rate root = SearchFixture.sea(29).build();
+        Rate first = SearchFixture.rail(245).build();
+        Rate second = SearchFixture.rail(246).build();
+        AtomicInteger loads = new AtomicInteger();
+        DropOffUnit catalog = new DropOffUnit(RateSet.of(List.of(
+                SearchFixture.dropOff(381).build()))) {
+            @Override
+            public List<Rate> atDestination(SearchRequest ignored, SearchParameters ignoredParameters) {
+                loads.incrementAndGet();
+                return super.atDestination(ignored, ignoredParameters);
+            }
+        };
+        SearchOrchestrator orchestrator = new SearchOrchestrator(
+                new SeaUnit(RateSet.of(List.of(root))),
+                new RailUnit(RateSet.of(List.of(first, second))), catalog);
+        SearchCounters counters = new SearchCounters();
+        List<Candidate> candidates;
+        try (SearchCounters.Scope ignored = SearchCounters.use(counters)) {
+            candidates = orchestrator.search(REQUEST, PARAMETERS, SearchStrategy.SEQUENTIAL);
+        }
+
+        assertEquals(2, candidates.size(), "both admitted pairs produce a result");
+        assertEquals(1, loads.get(), "the destination catalog is loaded once");
+        assertEquals(new SearchCounters.Snapshot(1, 1, 2, 2, 3, 3, 2, 0, 2),
+                counters.snapshot());
+    }
+
+    @Test
+    void sequentialReportsRailFailureBeforeDropOff() {
+        Rate root = SearchFixture.sea(29).build();
+        AtomicInteger catalogs = new AtomicInteger();
+        DropOffUnit catalog = new DropOffUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> atDestination(SearchRequest ignored, SearchParameters ignoredParameters) {
+                catalogs.incrementAndGet();
+                throw new IllegalStateException("drop-off");
+            }
+        };
+        RailUnit rails = new RailUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                throw new IllegalStateException("rail");
+            }
+        };
+        SearchOrchestrator orchestrator = new SearchOrchestrator(
+                new SeaUnit(RateSet.of(List.of(root))), rails, catalog);
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> orchestrator.search(REQUEST, PARAMETERS, SearchStrategy.SEQUENTIAL));
+
+        assertEquals("rail", error.getMessage());
+        assertEquals(0, catalogs.get(), "the catalog is not touched when Rail fails");
+    }
+
+    @Test
+    void countersAccumulatePastIntRange() {
+        SearchCounters counters = new SearchCounters();
+        SearchCounters.counted(counters, () -> {
+            SearchCounters.continuationsStage().examined();
+            return null;
+        });
+        for (int i = 0; i < 31; i++) {
+            SearchCounters copy = new SearchCounters();
+            copy.add(counters);
+            counters.add(copy);
+        }
+
+        SearchCounters.Snapshot snapshot = counters.snapshot();
+        assertEquals(2_147_483_648L, snapshot.continuationsExamined());
+        assertEquals(0L, snapshot.continuationsPassed());
+    }
+
     private static SearchRun smallScenario(SearchStrategy strategy) {
         Rate sea = SearchFixture.sea(1).build();
         Rate first = SearchFixture.rail(200).placeAcross(214).build();
@@ -250,6 +396,17 @@ class Task007SequentialStrategyTest {
                 new SeaUnit(RateSet.of(sea)),
                 new SingleRateUnit(empty),
                 new RoadUnit(empty, dropOffUnit));
+    }
+
+    private static JointSearchOrchestrator joint(SeaUnit sea, RailUnit rail, DropOffUnit dropOff) {
+        RateSet empty = RateSet.of(List.of());
+        return new JointSearchOrchestrator(
+                new SearchOrchestrator(sea, rail, dropOff),
+                new SocSearchOrchestrator(new SeaUnit(empty), new RailUnit(empty),
+                        new RentUnit(empty)),
+                sea,
+                new SingleRateUnit(empty),
+                new RoadUnit(empty, dropOff));
     }
 
 }

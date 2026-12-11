@@ -12,18 +12,18 @@ diff against the base is the earlier workflow approval record, not a candidate c
 | File | Change |
 | --- | --- |
 | `src/main/java/com/sba/routeengine/search/SearchStrategy.java` | New package-private `ACTIVE` / `SEQUENTIAL` choice. |
-| `src/main/java/com/sba/routeengine/search/SearchCounters.java` | New local counters: root, continuation and local Drop Off/Rent stages; Merge attempts, rejections and result candidates. Parallel branches use separate instances merged after both finish. |
+| `src/main/java/com/sba/routeengine/search/SearchCounters.java` | New local counters: root, continuation and local Drop Off/Rent stages; Merge attempts, rejections and result candidates. All counters and the snapshot are `long` so repeated stage calls cannot overflow. Parallel branches use separate instances merged after both finish. |
 | `src/main/java/com/sba/routeengine/search/SearchRun.java` | New immutable result of one strategy: full candidate list plus a counter snapshot for each of the five topologies. |
 | `src/main/java/com/sba/routeengine/search/JointSearchOrchestrator.java` | `search` now delegates to the active run; new package-private `run(request, parameters, strategy)` composes the five topologies and records separate counters. Single 952/519 candidates are counted without a Merge attempt. |
-| `src/main/java/com/sba/routeengine/search/SearchOrchestrator.java` | Added the internal strategy entry. The active path keeps the two virtual-thread branches, early `place_across` binding and unchanged failure propagation. The sequential path uses `SeaUnit.roots`, the common `RailUnit.connections` joint and then Drop Off applicability for each admitted pair. |
+| `src/main/java/com/sba/routeengine/search/SearchOrchestrator.java` | Added the internal strategy entry. The active path keeps the two virtual-thread branches, early `place_across` binding and unchanged failure propagation. The sequential path uses `SeaUnit.roots`, the common `RailUnit.connections` joint and only then loads the destination catalog once, on the first admitted pair, and reuses that selection for the rest of the request. |
 | `src/main/java/com/sba/routeengine/search/SeaUnit.java`, `SingleRateUnit.java` | Root-stage counters; public results unchanged. |
-| `src/main/java/com/sba/routeengine/search/RailUnit.java` | Common M-01–M-04 predicate chain with an optional final `place_across` predicate. The active early filter is part of the Rail local filter; the sequential path uses the joint without that predicate. Continuation counters are recorded on the same path. |
+| `src/main/java/com/sba/routeengine/search/RailUnit.java` | The four-argument joint calls the virtual three-argument `connections` and then applies the `place_across` filter inside the same Rail local stage, so a subclass override is still observed and only continuations admitted after `place_across` stay in the passed count. Continuation counters are recorded on the same path. |
 | `src/main/java/com/sba/routeengine/search/DropOffUnit.java` | Local Drop Off selection and compatibility counters; matching counts a passed operation only when a distinct operation ID is admitted. |
 | `src/main/java/com/sba/routeengine/search/RoadUnit.java` | Accepted Sea → Road search with continuation counters; a Merge attempt is recorded after the local joint and before operation filtering, then a candidate or rejection. |
 | `src/main/java/com/sba/routeengine/search/SocSearchOrchestrator.java` | Accepted SOC search with Merge attempt/candidate/rejection counters; the TASK-003 ambiguity exception is unchanged. |
 | `src/main/java/com/sba/routeengine/search/RentUnit.java` | Local Rent direction and pair-selection counters; direction results and matching results are unchanged. |
-| `src/test/java/com/sba/routeengine/search/Task007SequentialStrategyTest.java` | New isolated tests for sequential rules, the agreed small counter scenario, SOC counters, single candidates and skipped stages. 10 tests. |
-| `src/test/java/com/sba/routeengine/search/Task007ReferenceComparisonTest.java` | New accepted-snapshot comparison: 11 digests, standard/instrumented active equality, full 330 multiset, 253/735 public matrix, 77 outside candidates, field/multiplicity diagnostics and real control pairs. 6 tests. |
+| `src/test/java/com/sba/routeengine/search/Task007SequentialStrategyTest.java` | New isolated tests for sequential rules, the agreed small counter scenario, SOC counters, single candidates, skipped stages, the overridden Rail joint, lazy destination loading and `long` counter accumulation. 15 tests. |
+| `src/test/java/com/sba/routeengine/search/Task007ReferenceComparisonTest.java` | New accepted-snapshot comparison: 11 digests, standard/instrumented active equality, full 330 multiset, 253/735 public matrix, 77 outside candidates, order-independent field/multiplicity diagnostics and real control pairs. 8 tests. |
 | `specs/TASK-007/implementation.md` | This report. |
 
 No existing test, test resource, reference CSV/tree/JSON, build file or dependency was modified. The
@@ -41,17 +41,18 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 | Command | Exit | Actual result |
 | --- | ---: | --- |
-| `python3 "$HOME/.workflow/workflow.py" check TASK-007` | 0 | `APPROVED` |
+| `python3 "$HOME/.workflow/workflow.py" check TASK-007` | 0 | `APPROVED` (attempt 1); `REWORK_REQUIRED` (attempt 2) |
 | `java -version` | 0 | Corretto 21.0.5, OpenJDK 21.0.5+11-LTS |
 | `./gradlew --version` | 0 | Gradle 8.12.1; launcher JVM 21.0.5 |
-| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 46s`; JUnit XML: 24 suites, 184 tests, 0 failures, 0 errors, 0 skipped |
-| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task007*Test' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 5s`; 2 suites, 16 tests, 0 failures, 0 errors, 0 skipped |
+| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 47s`; JUnit XML: 24 suites, 191 tests, 0 failures, 0 errors, 0 skipped |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task007*Test' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 5s`; 2 suites, 23 tests, 0 failures, 0 errors, 0 skipped |
 | `./gradlew --offline test --tests 'com.sba.routeengine.search.Task006PublicRatesTest' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 6s`; 1 suite, 8 tests, 0 failures, 0 errors, 0 skipped |
-| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 46s`; 24 suites, 184 tests, 0 failures, 0 errors, 0 skipped; baseline 22 suites / 168 tests, TASK-007 2 suites / 16 tests |
+| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 47s`; 24 suites, 191 tests, 0 failures, 0 errors, 0 skipped; baseline 22 suites / 168 tests, TASK-007 2 suites / 23 tests |
 | `git diff --check` | 0 | no whitespace errors |
-| `git rev-parse HEAD` | 0 | `937781028af3b6e645a3a19718344fb2a0e13118`, equal to `status.base` |
-| `git diff --name-status` | 0 | only the nine allowed `src/main/java/.../search` files and workflow `status.json`; no test/resource/build/dependency change |
-| `git status --short` | 0 | modified search files and `status.json`; untracked new search files, the two TASK-007 tests and this report |
+| `git diff --check 937781028af3b6e645a3a19718344fb2a0e13118` | 0 | no whitespace errors against the approved base |
+| `git rev-parse HEAD` | 0 | `ae4ca73d9ad7e1b2c6db8a9de67a247e88b37d9f` (review record); `937781028af3b6e645a3a19718344fb2a0e13118` is `status.base` |
+| `git diff --name-status 937781028af3b6e645a3a19718344fb2a0e13118` | 0 | only the allowed `src/main/java/.../search` files, the two new TASK-007 tests, `implementation.md`, `review.md` and workflow `status.json`; no baseline test/resource/build/dependency change |
+| `git status --short` | 0 | seven modified files of the rework (three search sources, two TASK-007 tests, this report, workflow `status.json`) |
 
 TDD checkpoints observed while implementing:
 
@@ -63,11 +64,20 @@ TDD checkpoints observed while implementing:
   candidates `10`, actual `0`; the old strict snapshot invariant also rejected `mergeAttempts=0,
   candidates=10`.
 - Each change was followed by the targeted tests and then by the full suite.
+- In the rework the review findings were reproduced first. The review record documents the actual
+  pre-fix behaviour of every finding (empty override returning the pair `29,245`, call order
+  `[Drop Off, Rail]`, `IllegalArgumentException: Inconsistent search counters` at 2 147 483 648
+  examined rows, and the positional `operationIds` diagnostic on a permuted multiset). The new
+  tests assert exactly those observations. The two P1 defects were additionally re-introduced in a
+  temporary working copy: the targeted run then reported
+  `15 tests completed, 3 failed` (`standardEntryHonorsOverriddenCommonRailJoint`,
+  `sequentialLoadsDestinationOnlyAfterAnAdmittedPair`, `sequentialReportsRailFailureBeforeDropOff`);
+  both files were restored and the full suite was green again.
 
 The full JUnit XML is under `build/test-results/test/TEST-*.xml`. The accepted baseline suite counts
 are unchanged: `SearchOrchestratorTest` 11 (including parallel execution and failure propagation),
 `Task006PublicRatesTest` 8, and the other 20 baseline suites for 149 tests; 22 baseline suites /
-168 tests in total. The two new suites add 6 + 10 = 16 tests, giving 184.
+168 tests in total. The two new suites add 8 + 15 = 23 tests, giving 191.
 
 ## 3. AC evidence
 
@@ -227,23 +237,22 @@ Observations:
 ### AC-005 — baseline, new tests, commands and protected paths — PASS
 
 - `clean build` and the full offline `test --rerun-tasks` both exit 0.
-- JUnit XML after the full run: 24 suites / 184 tests / 0 failures / 0 errors / 0 skipped. The
+- JUnit XML after the full run: 24 suites / 191 tests / 0 failures / 0 errors / 0 skipped. The
   relevant files are `TEST-com.sba.routeengine.search.Task007ReferenceComparisonTest.xml`,
   `TEST-com.sba.routeengine.search.Task007SequentialStrategyTest.xml`,
   `TEST-com.sba.routeengine.search.Task006PublicRatesTest.xml` and
   `TEST-com.sba.routeengine.search.SearchOrchestratorTest.xml` under `build/test-results/test`.
 - Baseline portion: 22 suites / 168 tests, including `Task006PublicRatesTest` 8 and
   `SearchOrchestratorTest` 11. No baseline test file was modified.
-- TASK-007 portion: `Task007ReferenceComparisonTest` 6 tests and
-  `Task007SequentialStrategyTest` 10 tests; all 16 pass.
-- `git diff --check` exits 0. `git diff --name-status` contains only the nine search production files
-  and the workflow `status.json`; `git status` additionally lists the three new package-private
-  production types, the two new tests and this report. There are no changes under
-  `src/test/resources`, `src/main/resources`, `build.gradle`, `settings.gradle` or the dependency
-  declarations.
-- `HEAD` equals the approved base `937781028af3b6e645a3a19718344fb2a0e13118`; the candidate is the
-  uncommitted working tree. No commit or push was made; `status.json` remains the workflow-managed
-  `APPROVED` file.
+- TASK-007 portion: `Task007ReferenceComparisonTest` 8 tests and
+  `Task007SequentialStrategyTest` 15 tests; all 23 pass.
+- `git diff --check` exits 0, and so does `git diff --check` against the approved base.
+  `git diff --name-status 937781028af3b6e645a3a19718344fb2a0e13118` contains only the allowed search
+  production files, the two new TASK-007 tests, `implementation.md`, `review.md` and the
+  workflow-managed `status.json`. There are no changes under `src/test/resources`,
+  `src/main/resources`, `build.gradle`, `settings.gradle` or the dependency declarations.
+- The rework working tree is uncommitted on top of the review record `ae4ca73`; no commit or push was
+  made and `status.json` was not edited by this implementation.
 
 ## 4. Deviations / CR / blockers
 
@@ -261,8 +270,11 @@ Implementation notes:
    lookup. SOC results are unchanged.
 3. Parallel branches use separate counter instances and are merged only after both branches complete,
    as required. Counters are returned separately from candidates and never participate in filters.
-4. `specs/TASK-007/status.json` is workflow-managed; the `APPROVED` state and hashes were read, not
-   edited by this implementation.
+4. `specs/TASK-007/status.json` is workflow-managed; its state and hashes were read, not edited by
+   this implementation.
+5. The `place_across` filter of the active Rail branch is applied after the virtual joint and
+   subtracted from the passed count of the same local stage, so the counter unit “passed every
+   predicate of the local stage” still holds for the active strategy.
 
 Limits of the evidence:
 
@@ -280,8 +292,28 @@ Limits of the evidence:
 
 ## 5. Outcome
 
-**COMPLETED** — the sequential Sea → Rail strategy is implemented and compared with the accepted
-active strategy on the approved snapshot. Both return the same 330-candidate multiset with the same
-253-key / 735-detail public slice and the same 77 outside candidates; the counters match the agreed
-small scenario and are repeatable; the accepted 168-test baseline, including the 8 TASK-006 tests,
-still passes with all 16 new TASK-007 tests.
+**COMPLETED (rework attempt 2)** — the sequential Sea → Rail strategy is implemented and compared
+with the accepted active strategy on the approved snapshot. Both return the same 330-candidate
+multiset with the same 253-key / 735-detail public slice and the same 77 outside candidates; the
+counters match the agreed small scenario and are repeatable; the accepted 168-test baseline,
+including the 8 TASK-006 tests, still passes with all 23 TASK-007 tests.
+
+## 6. Rework attempt 2 — review findings
+
+The review record `specs/TASK-007/review.md` (verdict `REWORK_REQUIRED`, four findings, no CR) is the
+input of this attempt. Every finding was reproduced from the recorded evidence, fixed in the
+approved paths and covered by a new or extended test.
+
+| # | Severity | Finding | Fix | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | P1 · AC-001 | The standard search bypassed the overridable common Rail joint: the four-argument `RailUnit.connections` called a private overload and read the original rate set. | The four-argument joint calls the virtual three-argument `connections` again and applies `place_across` afterwards inside the same Rail stage; continuations removed by `place_across` are subtracted from the passed count. | `Task007SequentialStrategyTest.standardEntryHonorsOverriddenCommonRailJoint`: an empty override returns an empty standard result, an override that supplies the pair returns `29,245` with Drop Off `381`. |
+| 2 | P1 · AC-003/AC-004 | The sequential strategy read the Drop Off destination catalog before the joint, so the call order was `[Drop Off, Rail]`, the counters reported three examined operations without a pair, and a Drop Off failure won over a Rail failure. | The destination catalog is loaded on the first admitted pair only and reused for the rest of the request. | `sequentialLoadsDestinationOnlyAfterAnAdmittedPair` (order `[Rail]`, counters `1,1,1,0,0,0,0,0,0`), `sequentialLoadsDestinationOnceAndReusesIt` (one load, two candidates, `1,1,2,2,3,3,2,0,2`), `sequentialReportsRailFailureBeforeDropOff` (the Rail failure wins and the catalog is never touched). |
+| 3 | P2 · AC-004 | The work counters used `int`, so 2 147 483 648 examined rows threw `IllegalArgumentException: Inconsistent search counters`, which also affected the standard joint entry. | Counters, accumulation and `SearchCounters.Snapshot` use `long`. | `countersAccumulatePastIntRange`: 2 147 483 648 examined / 0 passed rows produce a valid snapshot. |
+| 4 | P2 · AC-002 | The comparison diagnostics matched instances of one key by position and the main check required equal lists, although traversal order is outside the contract. | The main check compares only multisets and reports the differences in its message; the diagnostic first cancels equal full records by multiplicity and then reports the remaining instances by topology, key and field, including the multiplicity difference of one key. | `diagnosticsIgnoreTheOrderOfDifferentInstancesWithTheSameKey` (a permuted multiset has no differences), `diagnosticsReportMultiplicityAndRemainingFieldDifferencesOfOneKey` (`field=key expected=2 actual=1` plus `field=operationIds`), plus the existing missing/repeated/`operationIds` cases. |
+
+Accepted-snapshot results did not change: both strategies still return 330 candidates, the public
+slice stays 253 keys / 735 details, the 77 outside keys are unchanged, and the counters of the
+accepted topologies are the same as in attempt 1. The Sea → Rail difference remains +29 910 Rail
+continuation examinations, +34 399 local operation examinations and −1 058 operation admissions for
+`SEQUENTIAL`. The rework changed no reference data, no baseline test, no public contract and no
+dependency.

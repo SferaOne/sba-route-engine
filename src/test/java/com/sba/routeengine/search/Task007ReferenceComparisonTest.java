@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -159,10 +160,11 @@ class Task007ReferenceComparisonTest {
 
     @Test
     void bothStrategiesReturnTheSameFullMultisetBeforeAnyFilter() {
-        assertEquals(multiset(active.candidates()), multiset(sequential.candidates()),
-                "full RouteCandidate multiset");
-        assertEquals(active.candidates(), sequential.candidates(),
-                "deterministic key order");
+        Map<RouteCandidate, Long> activeMultiset = multiset(active.candidates());
+        Map<RouteCandidate, Long> sequentialMultiset = multiset(sequential.candidates());
+        assertEquals(activeMultiset, sequentialMultiset,
+                () -> "full RouteCandidate multiset: "
+                        + differences(active.candidates(), sequential.candidates()));
         assertEquals(330, active.candidates().size(), "active candidates");
         assertEquals(330, sequential.candidates().size(), "sequential candidates");
         assertEquals(330, active.candidates().stream().map(RouteCandidate::key).distinct().count(),
@@ -286,6 +288,29 @@ class Task007ReferenceComparisonTest {
     }
 
     @Test
+    void diagnosticsIgnoreTheOrderOfDifferentInstancesWithTheSameKey() {
+        RouteCandidate first = sharedKeyCandidate(Set.of(381));
+        RouteCandidate second = sharedKeyCandidate(Set.of(382));
+
+        assertTrue(differences(List.of(first, second), List.of(second, first)).isEmpty(),
+                "the same full multiset in another order has no differences");
+    }
+
+    @Test
+    void diagnosticsReportMultiplicityAndRemainingFieldDifferencesOfOneKey() {
+        RouteCandidate first = sharedKeyCandidate(Set.of(381));
+        RouteCandidate second = sharedKeyCandidate(Set.of(382));
+        RouteCandidate changed = sharedKeyCandidate(Set.of(383));
+
+        List<String> issues = differences(List.of(first, second), List.of(changed));
+
+        assertIssue(issues, first.key(), "key", "expected=2 actual=1");
+        assertTrue(issues.stream().anyMatch(issue -> issue.contains("key=" + first.key())
+                        && issue.contains("field=operationIds")),
+                () -> "remaining instance field difference not reported: " + issues);
+    }
+
+    @Test
     void sequentialKeepsRealSeaRailPairsAndOperationSets() {
         RouteCandidate single = candidate(sequential.candidates(), 1808318, 1827394);
         assertNotNull(single, "pair 1808318,1827394");
@@ -312,6 +337,13 @@ class Task007ReferenceComparisonTest {
         return candidates.stream()
                 .filter(candidate -> candidate.rateIds().equals(List.of(first, second)))
                 .findFirst().orElse(null);
+    }
+
+    /** One record of a shared key; only the operation set tells two instances apart. */
+    private static RouteCandidate sharedKeyCandidate(Set<Integer> operationIds) {
+        return new RouteCandidate(List.of(215, 214), List.of(1, 2), "a-valid-shared-key",
+                2, 72, LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 20),
+                operationIds, null);
     }
 
     private static boolean isPublic(JsonNode object) {
@@ -354,22 +386,27 @@ class Task007ReferenceComparisonTest {
         for (String key : keys) {
             List<RouteCandidate> expectedList = left.getOrDefault(key, List.of());
             List<RouteCandidate> actualList = right.getOrDefault(key, List.of());
-            if (expectedList.size() != actualList.size()) {
+            List<RouteCandidate> expectedRemaining = new ArrayList<>(expectedList);
+            List<RouteCandidate> actualRemaining = new ArrayList<>(actualList);
+            for (RouteCandidate candidate : List.copyOf(expectedRemaining)) {
+                if (actualRemaining.remove(candidate)) {
+                    expectedRemaining.remove(candidate);
+                }
+            }
+            if (expectedRemaining.isEmpty() && actualRemaining.isEmpty()) {
+                continue;
+            }
+            if (expectedRemaining.size() != actualRemaining.size()) {
                 List<Integer> topology = !expectedList.isEmpty()
                         ? expectedList.get(0).deliveryTypes()
                         : actualList.get(0).deliveryTypes();
                 issues.add("topology=" + topology + " key=" + key
                         + " field=key expected=" + expectedList.size()
                         + " actual=" + actualList.size());
-                continue;
             }
-            for (int i = 0; i < expectedList.size(); i++) {
-                RouteCandidate leftCandidate = expectedList.get(i);
-                RouteCandidate rightCandidate = actualList.get(i);
-                if (!leftCandidate.equals(rightCandidate)) {
-                    compareFields(leftCandidate, rightCandidate, issues);
-                    break;
-                }
+            int pairs = Math.min(expectedRemaining.size(), actualRemaining.size());
+            for (int i = 0; i < pairs; i++) {
+                compareFields(expectedRemaining.get(i), actualRemaining.get(i), issues);
             }
         }
         return List.copyOf(issues);

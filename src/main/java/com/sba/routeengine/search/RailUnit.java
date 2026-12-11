@@ -3,7 +3,6 @@ package com.sba.routeengine.search;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * Rail owner of the search slices. It only reads the Sea candidate fields it receives.
@@ -24,12 +23,23 @@ public class RailUnit {
 
     /**
      * TASK-002 joint plus the {@code place_across} values admitted by the Drop Off branch.
+     *
+     * <p>The common joint stays virtual, as in the accepted search, so a subclass override is
+     * observed. The additional filter is part of the same Rail local stage: continuations that pass
+     * the common joint but not {@code place_across} are removed from the passed count.
      */
     public List<Rate> connections(Rate sea, SearchRequest request, Set<Integer> allowedPlaceAcross,
             SearchParameters parameters) {
-        return connections(sea, request, parameters,
-                rate -> rate.placeAcross() != null
-                        && allowedPlaceAcross.contains(rate.placeAcross()));
+        SearchCounters.Stage stage = SearchCounters.continuationsStage();
+        long passedBefore = stage.passedCount();
+        List<Rate> common = connections(sea, request, parameters);
+        long addedPassed = stage.passedCount() - passedBefore;
+        List<Rate> accepted = common.stream()
+                .filter(rate -> rate.placeAcross() != null
+                        && allowedPlaceAcross.contains(rate.placeAcross()))
+                .toList();
+        stage.discarded(Math.min(addedPassed, common.size() - accepted.size()));
+        return accepted;
     }
 
     /**
@@ -39,11 +49,6 @@ public class RailUnit {
      * this joint.
      */
     public List<Rate> connections(Rate sea, SearchRequest request, SearchParameters parameters) {
-        return connections(sea, request, parameters, rate -> true);
-    }
-
-    private List<Rate> connections(Rate sea, SearchRequest request, SearchParameters parameters,
-            Predicate<Rate> additional) {
         if (sea.dateFrom() == null || sea.dateTo() == null) {
             return List.of();
         }
@@ -65,7 +70,6 @@ public class RailUnit {
                         .isBefore(min(sea.dateTo(), rate.dateTo())))
                 .filter(rate -> chartererMatches(sea, rate, parameters))
                 .filter(rate -> nakClientMatches(sea, rate, parameters))
-                .filter(additional)
                 .peek(rate -> stage.passed())
                 .toList();
     }

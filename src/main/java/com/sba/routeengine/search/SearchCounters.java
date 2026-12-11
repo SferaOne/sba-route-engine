@@ -17,9 +17,9 @@ final class SearchCounters {
     private final Counter roots = new Counter();
     private final Counter continuations = new Counter();
     private final Counter operations = new Counter();
-    private int mergeAttempts;
-    private int mergeRejections;
-    private int candidates;
+    private long mergeAttempts;
+    private long mergeRejections;
+    private long candidates;
 
     /** One local predicate stage. */
     interface Stage {
@@ -36,6 +36,15 @@ final class SearchCounters {
         void examined();
 
         void passed();
+
+        /** Passed records of this stage so far; used to adjust a filter applied after a virtual step. */
+        default long passedCount() {
+            return 0;
+        }
+
+        /** Removes records that passed an earlier part of the same stage but failed a later filter. */
+        default void discarded(long count) {
+        }
     }
 
     /** Restores the previous thread-local counter set when closed. */
@@ -130,15 +139,15 @@ final class SearchCounters {
      * mergeRejections}. Single 952/519 records have a candidate count but no Merge attempt.
      */
     record Snapshot(
-            int rootsExamined,
-            int rootsPassed,
-            int continuationsExamined,
-            int continuationsPassed,
-            int operationsExamined,
-            int operationsPassed,
-            int mergeAttempts,
-            int mergeRejections,
-            int candidates) {
+            long rootsExamined,
+            long rootsPassed,
+            long continuationsExamined,
+            long continuationsPassed,
+            long operationsExamined,
+            long operationsPassed,
+            long mergeAttempts,
+            long mergeRejections,
+            long candidates) {
 
         public Snapshot {
             if (rootsExamined < rootsPassed
@@ -151,8 +160,8 @@ final class SearchCounters {
     }
 
     private static final class Counter implements Stage {
-        private int examined;
-        private int passed;
+        private long examined;
+        private long passed;
 
         @Override
         public void examined() {
@@ -162,6 +171,16 @@ final class SearchCounters {
         @Override
         public void passed() {
             passed++;
+        }
+
+        @Override
+        public long passedCount() {
+            return passed;
+        }
+
+        @Override
+        public void discarded(long count) {
+            passed -= Math.min(passed, count);
         }
 
         private void add(Counter other) {
