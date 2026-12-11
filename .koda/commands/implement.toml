@@ -8,8 +8,9 @@ prompt = """
 Прочитай AGENTS.md, ARCHITECTURE.md,
 .ai/project.md и .ai/tools.md.
 
-Выполни python3 scripts/workflow.py check
-для указанного идентификатора задачи.
+Выполни tk-check TASK-ID, подставив указанный идентификатор.
+Если оболочка не загружает алиасы, выполни
+python3 "$HOME/.workflow/workflow.py" check TASK-ID.
 
 Убедись, что статус задачи APPROVED.
 
