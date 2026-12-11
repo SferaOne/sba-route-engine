@@ -256,25 +256,32 @@ class Task006PublicRatesTest {
     }
 
     @Test
+    void filtersClientIdByExactNumericZero() throws IOException {
+        assertTrue(isPublic(JSON.readTree("{\"client_id\":0}")), "integer zero");
+        assertTrue(isPublic(JSON.readTree("{\"client_id\":0.0}")), "decimal zero");
+        assertFalse(isPublic(JSON.readTree("{\"client_id\":0.5}")), "fraction must not truncate");
+        assertFalse(isPublic(JSON.readTree("{\"client_id\":4294967296}")),
+                "value beyond the int range must not truncate");
+        assertFalse(isPublic(JSON.readTree("{\"client_id\":\"0\"}")),
+                "a numeric string is not a numeric client_id");
+        assertFalse(isPublic(JSON.readTree("{\"client_id\":1}")), "non-zero client");
+    }
+
+    @Test
     void matchesEveryPublicKeyWithExactlyOneJointCandidate() {
         Map<String, List<RouteCandidate>> byKey = jointCandidates.stream()
                 .collect(Collectors.groupingBy(RouteCandidate::key, LinkedHashMap::new,
                         Collectors.toList()));
-        assertEquals(jointCandidates.size(), byKey.size(), "joint candidate keys must be unique");
-        assertEquals(330, jointCandidates.size(), "full controlled candidate set");
 
+        // Report each missing or repeated key before the aggregate counts: a removed or doubled
+        // candidate must name its key and multiplicity instead of only changing 330.
         Set<String> expectedKeys = expectedRoutes.keySet();
-        List<String> missing = expectedKeys.stream()
-                .filter(key -> !byKey.containsKey(key))
-                .sorted()
-                .toList();
-        assertTrue(missing.isEmpty(), () -> "missing candidate keys " + missing);
-        List<String> repeated = byKey.entrySet().stream()
-                .filter(entry -> entry.getValue().size() != 1)
-                .map(entry -> entry.getKey() + " x" + entry.getValue().size())
-                .sorted()
-                .toList();
-        assertTrue(repeated.isEmpty(), () -> "repeated candidate keys " + repeated);
+        List<String> keyIssues = candidateKeyIssues(expectedKeys, byKey);
+        assertTrue(keyIssues.isEmpty(), () -> "candidate key differences:\n"
+                + String.join("\n", keyIssues));
+
+        assertEquals(330, jointCandidates.size(), "full controlled candidate set");
+        assertEquals(jointCandidates.size(), byKey.size(), "joint candidate keys must be unique");
         assertEquals(253, publicRuntime.size(), "public runtime candidates");
 
         Set<String> outside = new TreeSet<>(byKey.keySet());
@@ -306,7 +313,8 @@ class Task006PublicRatesTest {
         assertEquals(253, publicRuntime.size(), "public runtime candidates");
         assertClean(comparePresentation(expectedRoutes, publicRuntime));
         assertEquals(735, expectedRoutes.values().stream()
-                .mapToInt(route -> route.details().size()).sum(), "expected details");
+                .mapToInt(route -> route.deliveryTypes().size()
+                        + (route.operationId() == null ? 0 : 1)).sum(), "expected details");
 
         Map<Integer, Long> projected = publicRuntime.stream()
                 .collect(Collectors.groupingBy(RuntimeRoute::jsonBasePlaceTo,
@@ -389,6 +397,29 @@ class Task006PublicRatesTest {
     }
 
     @Test
+    void reportsMissingAndRepeatedCandidateKeysWithMultiplicity() {
+        RouteCandidate direct = new RouteCandidate(List.of(952), List.of(1001), "route-direct",
+                2, 72, LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 30), Set.of(), null);
+        RouteCandidate road = new RouteCandidate(List.of(215, 1222), List.of(2001, 2002),
+                "route-road", 2, 72, LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 30),
+                Set.of(259), 59);
+        Set<String> expected = Set.of("route-direct", "route-road");
+
+        Map<String, List<RouteCandidate>> withoutDirect = new LinkedHashMap<>();
+        withoutDirect.put("route-road", List.of(road));
+        List<String> missing = candidateKeyIssues(expected, withoutDirect);
+        assertIssue(missing, "route-direct", "key");
+        assertTrue(missing.get(0).contains("actual=missing"), () -> missing.toString());
+
+        Map<String, List<RouteCandidate>> doubledDirect = new LinkedHashMap<>();
+        doubledDirect.put("route-direct", List.of(direct, direct));
+        doubledDirect.put("route-road", List.of(road));
+        List<String> repeated = candidateKeyIssues(expected, doubledDirect);
+        assertIssue(repeated, "route-direct", "key");
+        assertTrue(repeated.get(0).contains("actual=repeated x2"), () -> repeated.toString());
+    }
+
+    @Test
     void rejectsOperationPlaceAndDetailMismatchesWithKeyAndField() {
         Map<String, ExpectedRoute> expected = sampleExpected();
         List<RuntimeRoute> actual = sampleActual(expected);
@@ -411,6 +442,28 @@ class Task006PublicRatesTest {
         assertIssue(comparePresentation(expected, replace(actual, "route-road", wrongPlace)),
                 "route-road", "jsonBasePlaceTo");
 
+        // Java-side projection: the saved JSON value must be checked against the candidate.
+        RouteCandidate shiftedPlace = new RouteCandidate(road.candidate().deliveryTypes(),
+                road.candidate().rateIds(), road.candidate().key(),
+                road.candidate().placeFrom(), road.candidate().placeTo(),
+                road.candidate().dateFrom(), road.candidate().dateTo(),
+                road.candidate().operationIds(), 65);
+        RuntimeRoute wrongJavaPlace = new RuntimeRoute(shiftedPlace, road.jsonDetails(),
+                road.jsonBasePlaceFrom(), road.jsonBasePlaceTo(), road.jsonDateTo());
+        assertIssue(comparePresentation(expected, replace(actual, "route-road", wrongJavaPlace)),
+                "route-road", "jsonBasePlaceTo");
+
+        // Java-side detail types: the tree no longer supplies the leg types for presentation.
+        RouteCandidate shiftedTypes = new RouteCandidate(List.of(215, 214),
+                road.candidate().rateIds(), road.candidate().key(),
+                road.candidate().placeFrom(), road.candidate().placeTo(),
+                road.candidate().dateFrom(), road.candidate().dateTo(),
+                road.candidate().operationIds(), road.candidate().operationPlace());
+        RuntimeRoute wrongJavaTypes = new RuntimeRoute(shiftedTypes, road.jsonDetails(),
+                road.jsonBasePlaceFrom(), road.jsonBasePlaceTo(), road.jsonDateTo());
+        assertIssue(comparePresentation(expected, replace(actual, "route-road", wrongJavaTypes)),
+                "route-road", "details");
+
         List<Detail> wrongTypes = new ArrayList<>(road.jsonDetails());
         Detail first = wrongTypes.get(0);
         wrongTypes.set(0, new Detail(first.id(), 999));
@@ -429,7 +482,8 @@ class Task006PublicRatesTest {
 
     private static boolean isPublic(JsonNode object) {
         JsonNode clientId = object.path("client_id");
-        return clientId.isNumber() && clientId.asInt() == 0;
+        // Compare the exact numeric value: asInt() would truncate 0.5 and 4294967296 to zero.
+        return clientId.isNumber() && clientId.decimalValue().signum() == 0;
     }
 
     private static int detailCount(List<JsonNode> objects) {
@@ -461,27 +515,20 @@ class Task006PublicRatesTest {
         } else if (soc) {
             assertNull(dropOffId, "unexpected Drop Off column of " + key);
             assertNotNull(rentId, "missing Rent column of " + key);
+            assertOperation(rentId, 996, key);
             operationId = rentId;
-            operationType = 996;
-            assertOperation(rentId, operationType, key);
+            operationType = operationTypes.get(rentId);
         } else {
             assertNotNull(dropOffId, "missing Drop Off column of " + key);
             assertNull(rentId, "unexpected Rent column of " + key);
+            assertOperation(dropOffId, 259, key);
             operationId = dropOffId;
-            operationType = 259;
-            assertOperation(dropOffId, operationType, key);
+            operationType = operationTypes.get(dropOffId);
         }
 
-        List<Detail> details = new ArrayList<>();
-        for (int type : types) {
-            details.add(new Detail(tree.treeId() + "_" + type, type));
-        }
-        if (operationId != null) {
-            details.add(new Detail(tree.treeId() + "_" + operationType, operationType));
-        }
         Integer operationPlace = types.equals(List.of(215, 1222)) ? tree.placeFrom() : null;
         return new ExpectedRoute(key, ids, types, tree.basePlaceFrom(), tree.basePlaceTo(),
-                operationId, operationType, operationPlace, tree.dateTo(), details);
+                operationId, operationType, operationPlace, tree.dateTo(), tree.treeId());
     }
 
     private static void assertOperation(int operationId, int expectedType, String key) {
@@ -624,16 +671,57 @@ class Task006PublicRatesTest {
                 continue;
             }
             RuntimeRoute runtime = matches.get(0);
+            RouteCandidate candidate = runtime.candidate();
+            // Rule 3: the saved JSON projection is derived from the Java candidate, not the tree.
             check(issues, route.key(), "jsonBasePlaceFrom",
-                    route.basePlaceFrom(), runtime.jsonBasePlaceFrom());
-            int projected = route.operationPlace() == null
-                    ? route.basePlaceTo() : route.operationPlace();
+                    candidate.placeFrom(), runtime.jsonBasePlaceFrom());
             check(issues, route.key(), "jsonBasePlaceTo",
-                    projected, runtime.jsonBasePlaceTo());
+                    projectedPlace(candidate), runtime.jsonBasePlaceTo());
             check(issues, route.key(), "dateTo", route.dateTo(), runtime.jsonDateTo());
-            if (!multiset(route.details()).equals(multiset(runtime.jsonDetails()))) {
-                issues.add(issue(route.key(), "details", route.details(),
-                        detailDifference(route.details(), runtime.jsonDetails())));
+            // Rule 4: detail types come from the Java legs; the tree row only gives the ID prefix
+            // and the SQL-selected operation ID.
+            List<Detail> expectedDetails = expectedDetails(route, candidate);
+            if (!multiset(expectedDetails).equals(multiset(runtime.jsonDetails()))) {
+                issues.add(issue(route.key(), "details", expectedDetails,
+                        detailDifference(expectedDetails, runtime.jsonDetails())));
+            }
+        }
+        return List.copyOf(issues);
+    }
+
+    private static int projectedPlace(RouteCandidate candidate) {
+        if (candidate.deliveryTypes().equals(List.of(215, 1222))) {
+            Integer operationPlace = candidate.operationPlace();
+            assertNotNull(operationPlace, "operationPlace of " + candidate.key());
+            return operationPlace;
+        }
+        return candidate.placeTo();
+    }
+
+    private static List<Detail> expectedDetails(ExpectedRoute route, RouteCandidate candidate) {
+        List<Detail> details = new ArrayList<>();
+        for (int type : candidate.deliveryTypes()) {
+            details.add(new Detail(route.treeId() + "_" + type, type));
+        }
+        if (route.operationId() != null) {
+            details.add(new Detail(route.treeId() + "_" + route.operationType(),
+                    route.operationType()));
+        }
+        return List.copyOf(details);
+    }
+
+    private static List<String> candidateKeyIssues(Set<String> expectedKeys,
+            Map<String, List<RouteCandidate>> byKey) {
+        List<String> issues = new ArrayList<>();
+        for (String key : new TreeSet<>(expectedKeys)) {
+            if (!byKey.containsKey(key)) {
+                issues.add(issue(key, "key", "exactly one candidate", "missing"));
+            }
+        }
+        for (Map.Entry<String, List<RouteCandidate>> entry : byKey.entrySet()) {
+            if (entry.getValue().size() != 1) {
+                issues.add(issue(entry.getKey(), "key", "exactly one candidate",
+                        "repeated x" + entry.getValue().size()));
             }
         }
         return List.copyOf(issues);
@@ -706,14 +794,10 @@ class Task006PublicRatesTest {
         Map<String, ExpectedRoute> expected = new LinkedHashMap<>();
         expected.put("route-direct", new ExpectedRoute(
                 "route-direct", List.of(1001), List.of(952), 2, 72,
-                null, 0, null, LocalDate.of(2024, 4, 30),
-                List.of(new Detail("11_952", 952))));
+                null, 0, null, LocalDate.of(2024, 4, 30), 11));
         expected.put("route-road", new ExpectedRoute(
                 "route-road", List.of(2001, 2002), List.of(215, 1222), 2, 72,
-                259, 259, 59, LocalDate.of(2024, 4, 30),
-                List.of(new Detail("22_215", 215),
-                        new Detail("22_1222", 1222),
-                        new Detail("22_259", 259))));
+                259, 259, 59, LocalDate.of(2024, 4, 30), 22));
         return expected;
     }
 
@@ -726,10 +810,16 @@ class Task006PublicRatesTest {
                     route.rateIds(), route.key(), route.basePlaceFrom(), route.basePlaceTo(),
                     LocalDate.of(2024, 4, 1), route.dateTo(), operations,
                     route.operationPlace());
-            int projected = route.operationPlace() == null
-                    ? route.basePlaceTo() : route.operationPlace();
-            actual.add(new RuntimeRoute(candidate, route.details(),
-                    route.basePlaceFrom(), projected, route.dateTo()));
+            List<Detail> jsonDetails = new ArrayList<>();
+            for (int type : route.deliveryTypes()) {
+                jsonDetails.add(new Detail(route.treeId() + "_" + type, type));
+            }
+            if (route.operationId() != null) {
+                jsonDetails.add(new Detail(route.treeId() + "_" + route.operationType(),
+                        route.operationType()));
+            }
+            actual.add(new RuntimeRoute(candidate, jsonDetails, candidate.placeFrom(),
+                    projectedPlace(candidate), route.dateTo()));
         }
         return actual;
     }
@@ -779,14 +869,13 @@ class Task006PublicRatesTest {
             int operationType,
             Integer operationPlace,
             LocalDate dateTo,
-            List<Detail> details) {
+            int treeId) {
 
         ExpectedRoute {
             Objects.requireNonNull(key, "key");
             rateIds = List.copyOf(rateIds);
             deliveryTypes = List.copyOf(deliveryTypes);
             Objects.requireNonNull(dateTo, "dateTo");
-            details = List.copyOf(details);
         }
     }
 
