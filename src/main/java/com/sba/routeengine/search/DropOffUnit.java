@@ -28,8 +28,11 @@ public class DropOffUnit {
 
     /** Drop Off rows available at one place, independent of the branch that anchors them. */
     List<Rate> operationsAt(int placeTo, SearchParameters parameters) {
+        SearchCounters.Stage stage = SearchCounters.operationsStage();
         return rates.withPlaceTo(placeTo).stream()
+                .peek(rate -> stage.examined())
                 .filter(rate -> rate.deliveryType() == parameters.dropOffDeliveryType())
+                .peek(rate -> stage.passed())
                 .toList();
     }
 
@@ -39,7 +42,12 @@ public class DropOffUnit {
      * is not TRUE, so such a tuple is never compatible.
      */
     public List<Rate> compatibleWith(Rate sea, List<Rate> destinationRates) {
-        return destinationRates.stream().filter(rate -> compatible(sea, rate)).toList();
+        SearchCounters.Stage stage = SearchCounters.operationsStage();
+        return destinationRates.stream()
+                .peek(rate -> stage.examined())
+                .filter(rate -> compatible(sea, rate))
+                .peek(rate -> stage.passed())
+                .toList();
     }
 
     /**
@@ -53,7 +61,9 @@ public class DropOffUnit {
         }
         LocalDate pairEnd = min(sea.dateTo(), rail.dateTo());
         Set<Integer> result = new TreeSet<>();
+        SearchCounters.Stage stage = SearchCounters.operationsStage();
         for (Rate dropOff : compatibleRates) {
+            stage.examined();
             if (!compatible(sea, dropOff)) {
                 continue;
             }
@@ -65,7 +75,9 @@ public class DropOffUnit {
                     || pairEnd.isBefore(dropOff.dateFrom()) || pairEnd.isAfter(dropOff.dateTo())) {
                 continue;
             }
-            result.add(dropOff.id());
+            if (result.add(dropOff.id())) {
+                stage.passed();
+            }
         }
         return result.isEmpty() ? Set.of() : Set.copyOf(result);
     }

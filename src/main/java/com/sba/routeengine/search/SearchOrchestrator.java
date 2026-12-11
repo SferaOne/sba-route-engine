@@ -13,11 +13,15 @@ import java.util.stream.Collectors;
 /**
  * Search Orchestrator of the TASK-002 slice.
  *
- * <p>The Sea branch from the requested origin and the Drop Off branch from the requested
- * destination start independently on Java 21 virtual threads. Both branches are awaited before
- * Rail runs; a branch failure is rethrown unchanged. Rail binds the joint to the destination and
- * to the {@code place_across} values of the Sea-compatible Drop Off tuples, and Drop Off operation
- * dates are applied only after the pair end is known.
+ * <p>The active strategy starts the Sea branch from the requested origin and the Drop Off branch
+ * from the requested destination independently on Java 21 virtual threads. Both branches are
+ * awaited before Rail runs; a branch failure is rethrown unchanged. Rail binds the joint to the
+ * destination and to the {@code place_across} values of the Sea-compatible Drop Off tuples, and
+ * Drop Off operation dates are applied only after the pair end is known.
+ *
+ * <p>TASK-007 adds the sequential strategy as an internal choice. It searches Sea first, applies the
+ * common M-01–M-04 Rail joint to every root, and only then checks M-05–07 Drop Off operations for
+ * each admitted pair. The public entry point keeps the active strategy unchanged.
  */
 public final class SearchOrchestrator {
 
@@ -32,13 +36,42 @@ public final class SearchOrchestrator {
     }
 
     public List<Candidate> search(SearchRequest request, SearchParameters parameters) {
+        return search(request, parameters, SearchStrategy.ACTIVE);
+    }
+
+    List<Candidate> search(SearchRequest request, SearchParameters parameters,
+            SearchStrategy strategy) {
+        Objects.requireNonNull(strategy, "strategy");
+        SearchCounters counters = SearchCounters.current();
+        SearchCounters.Scope scope = null;
+        if (counters == null) {
+            counters = new SearchCounters();
+            scope = SearchCounters.use(counters);
+        }
+        try {
+            return strategy == SearchStrategy.ACTIVE
+                    ? active(request, parameters, counters)
+                    : sequential(request, parameters);
+        } finally {
+            if (scope != null) {
+                scope.close();
+            }
+        }
+    }
+
+    private List<Candidate> active(SearchRequest request, SearchParameters parameters,
+            SearchCounters counters) {
         List<Rate> seaRoots;
         List<Rate> destinationOperations;
+        SearchCounters seaBranchCounters = new SearchCounters();
+        SearchCounters destinationBranchCounters = new SearchCounters();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            CompletableFuture<List<Rate>> seaBranch =
-                    CompletableFuture.supplyAsync(() -> sea.roots(request, parameters), executor);
-            CompletableFuture<List<Rate>> destinationBranch = CompletableFuture
-                    .supplyAsync(() -> dropOff.atDestination(request, parameters), executor);
+            CompletableFuture<List<Rate>> seaBranch = CompletableFuture.supplyAsync(
+                    () -> SearchCounters.counted(seaBranchCounters,
+                            () -> sea.roots(request, parameters)), executor);
+            CompletableFuture<List<Rate>> destinationBranch = CompletableFuture.supplyAsync(
+                    () -> SearchCounters.counted(destinationBranchCounters,
+                            () -> dropOff.atDestination(request, parameters)), executor);
 
             Throwable failure = null;
             try {
@@ -59,6 +92,8 @@ public final class SearchOrchestrator {
                 throw propagate(failure);
             }
         }
+        counters.add(seaBranchCounters);
+        counters.add(destinationBranchCounters);
 
         List<Candidate> candidates = new ArrayList<>();
         for (Rate seaRate : seaRoots) {
@@ -71,10 +106,36 @@ public final class SearchOrchestrator {
                 continue;
             }
             for (Rate railRate : rail.connections(seaRate, request, allowedPlaceAcross, parameters)) {
+                SearchCounters.mergeAttempt();
                 Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, compatible);
                 if (dropOffIds.isEmpty()) {
+                    SearchCounters.mergeRejected();
                     continue;
                 }
+                SearchCounters.candidate();
+                candidates.add(Candidate.of(seaRate, railRate, dropOffIds));
+            }
+        }
+        candidates.sort(Comparator.comparing(Candidate::key));
+        return List.copyOf(candidates);
+    }
+
+    private List<Candidate> sequential(SearchRequest request, SearchParameters parameters) {
+        List<Rate> seaRoots = sea.roots(request, parameters);
+        if (seaRoots.isEmpty()) {
+            return List.of();
+        }
+        List<Rate> destinationOperations = dropOff.atDestination(request, parameters);
+        List<Candidate> candidates = new ArrayList<>();
+        for (Rate seaRate : seaRoots) {
+            for (Rate railRate : rail.connections(seaRate, request, parameters)) {
+                SearchCounters.mergeAttempt();
+                Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, destinationOperations);
+                if (dropOffIds.isEmpty()) {
+                    SearchCounters.mergeRejected();
+                    continue;
+                }
+                SearchCounters.candidate();
                 candidates.add(Candidate.of(seaRate, railRate, dropOffIds));
             }
         }

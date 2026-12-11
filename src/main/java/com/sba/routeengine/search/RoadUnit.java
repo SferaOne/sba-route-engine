@@ -34,15 +34,22 @@ class RoadUnit {
             return List.of();
         }
         List<RoadConnection> result = new ArrayList<>();
+        SearchCounters.Stage stage = SearchCounters.continuationsStage();
         for (Rate road : rates.withPlaceFrom(sea.placeTo())) {
+            stage.examined();
             if (!joins(sea, road, request, parameters)) {
                 continue;
             }
+            stage.passed();
+            SearchCounters.mergeAttempt();
             Set<Integer> dropOffIds = dropOff.matching(sea, road,
                     dropOff.operationsAt(road.placeFrom(), parameters));
-            if (!dropOffIds.isEmpty()) {
-                result.add(new RoadConnection(road, dropOffIds));
+            if (dropOffIds.isEmpty()) {
+                SearchCounters.mergeRejected();
+                continue;
             }
+            SearchCounters.candidate();
+            result.add(new RoadConnection(road, dropOffIds));
         }
         return List.copyOf(result);
     }

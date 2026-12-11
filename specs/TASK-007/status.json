@@ -1,5 +1,11 @@
 {
   "task": "TASK-007",
-  "status": "DRAFT",
-  "attempt": 0
+  "status": "APPROVED",
+  "attempt": 0,
+  "base": "937781028af3b6e645a3a19718344fb2a0e13118",
+  "hashes": {
+    "spec.md": "7040d4317d0afa2f38b9020d53e79bc73712e66e3799a18425259a3eda73b822",
+    "plan.md": "44f23e21ce950cb7bad5252fc084337e5f68ca2cd264140b9f0bac6314ecb8c9",
+    "tasks.md": "a3ba977cd02c0f1117d1e024807741669d91eb9acd98b680cd1543df88c3a1f9"
+  }
 }

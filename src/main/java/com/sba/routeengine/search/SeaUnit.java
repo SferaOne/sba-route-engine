@@ -30,7 +30,9 @@ public class SeaUnit {
      * the request has one, different ends, and {@code date_to >= build date}.
      */
     public List<Rate> roots(int deliveryType, SearchRequest request, SearchParameters parameters) {
+        SearchCounters.Stage stage = SearchCounters.rootsStage();
         return rates.withPlaceFrom(request.placeFrom()).stream()
+                .peek(rate -> stage.examined())
                 .filter(rate -> rate.deliveryType() == deliveryType)
                 .filter(rate -> rate.unitType() == request.unitType())
                 .filter(rate -> request.placeFromExtId() == null
@@ -38,6 +40,7 @@ public class SeaUnit {
                 .filter(rate -> rate.placeFrom() != rate.placeTo())
                 .filter(rate -> rate.dateTo() != null
                         && parameters.rootEndAtOrAfterBuildMoment(rate.dateTo()))
+                .peek(rate -> stage.passed())
                 .toList();
     }
 

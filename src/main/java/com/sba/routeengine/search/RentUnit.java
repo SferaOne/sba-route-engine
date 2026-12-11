@@ -50,11 +50,14 @@ public class RentUnit {
         }
         LocalDate pairEnd = min(sea.dateTo(), rail.dateTo());
         int pairAlarm = SeaUnit.normalized(sea.isAlarm());
+        SearchCounters.Stage stage = SearchCounters.operationsStage();
         return candidates.stream()
+                .peek(rate -> stage.examined())
                 .filter(rate -> SeaUnit.normalized(rate.isAlarm()) == pairAlarm)
                 .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
                 .filter(rate -> !pairEnd.isBefore(rate.dateFrom())
                         && !pairEnd.isAfter(rate.dateTo()))
+                .peek(rate -> stage.passed())
                 .toList();
     }
 
@@ -64,10 +67,13 @@ public class RentUnit {
     }
 
     private List<Rate> direction(int placeFrom, int placeTo, int unitType) {
+        SearchCounters.Stage stage = SearchCounters.operationsStage();
         return byDirection.getOrDefault(directionKey(placeFrom, placeTo), List.of()).stream()
+                .peek(rate -> stage.examined())
                 .filter(rate -> rate.deliveryType() == Rate.RENT)
                 .filter(rate -> Objects.equals(rate.transporterId(), RENT_TRANSPORTER))
                 .filter(rate -> rate.unitType() == unitType)
+                .peek(rate -> stage.passed())
                 .toList();
     }
 

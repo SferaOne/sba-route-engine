@@ -36,6 +36,7 @@ public final class SocSearchOrchestrator {
         List<SocResult> results = new ArrayList<>();
         for (Rate seaRate : socSea.roots(Rate.SOC_SEA, request, parameters)) {
             for (Rate railRate : rail.connections(seaRate, request, parameters)) {
+                SearchCounters.mergeAttempt();
                 List<Rate> rents = rent.matching(directionRents, seaRate, railRate);
                 if (rents.size() > 1) {
                     Set<Integer> ids = new TreeSet<>();
@@ -43,7 +44,10 @@ public final class SocSearchOrchestrator {
                     throw new SocAmbiguityException(seaRate.id(), railRate.id(), ids);
                 }
                 if (rents.size() == 1) {
+                    SearchCounters.candidate();
                     results.add(SocResult.of(seaRate, railRate, rents.get(0)));
+                } else {
+                    SearchCounters.mergeRejected();
                 }
             }
         }

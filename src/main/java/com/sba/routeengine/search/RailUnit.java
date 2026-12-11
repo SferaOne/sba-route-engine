@@ -3,6 +3,7 @@ package com.sba.routeengine.search;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Rail owner of the search slices. It only reads the Sea candidate fields it receives.
@@ -26,10 +27,9 @@ public class RailUnit {
      */
     public List<Rate> connections(Rate sea, SearchRequest request, Set<Integer> allowedPlaceAcross,
             SearchParameters parameters) {
-        return connections(sea, request, parameters).stream()
-                .filter(rate -> rate.placeAcross() != null
-                        && allowedPlaceAcross.contains(rate.placeAcross()))
-                .toList();
+        return connections(sea, request, parameters,
+                rate -> rate.placeAcross() != null
+                        && allowedPlaceAcross.contains(rate.placeAcross()));
     }
 
     /**
@@ -39,10 +39,17 @@ public class RailUnit {
      * this joint.
      */
     public List<Rate> connections(Rate sea, SearchRequest request, SearchParameters parameters) {
+        return connections(sea, request, parameters, rate -> true);
+    }
+
+    private List<Rate> connections(Rate sea, SearchRequest request, SearchParameters parameters,
+            Predicate<Rate> additional) {
         if (sea.dateFrom() == null || sea.dateTo() == null) {
             return List.of();
         }
+        SearchCounters.Stage stage = SearchCounters.continuationsStage();
         return rates.withPlaceFrom(sea.placeTo()).stream()
+                .peek(rate -> stage.examined())
                 .filter(rate -> rate.deliveryType() == Rate.RAIL)
                 .filter(rate -> rate.unitType() == sea.unitType())
                 .filter(rate -> SeaUnit.normalized(rate.isAlarm())
@@ -58,6 +65,8 @@ public class RailUnit {
                         .isBefore(min(sea.dateTo(), rate.dateTo())))
                 .filter(rate -> chartererMatches(sea, rate, parameters))
                 .filter(rate -> nakClientMatches(sea, rate, parameters))
+                .filter(additional)
+                .peek(rate -> stage.passed())
                 .toList();
     }
 
