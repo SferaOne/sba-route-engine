@@ -366,6 +366,53 @@ class Task007SequentialStrategyTest {
         assertEquals(0L, snapshot.continuationsPassed());
     }
 
+    @Test
+    void countsOverriddenRailJointByItsActualOutput() {
+        Rate sea = SearchFixture.sea(29).build();
+        Rate admitted = SearchFixture.rail(245).placeAcross(214).build();
+        Rate filtered = SearchFixture.rail(246).placeAcross(215).build();
+        Rate operation = SearchFixture.dropOff(381).placeAcross(214).build();
+
+        for (RailUnit rail : List.of(suppliedJoint(admitted, filtered),
+                narrowedJoint(admitted, filtered))) {
+            JointSearchOrchestrator joint = joint(new SeaUnit(RateSet.of(List.of(sea))), rail,
+                    new DropOffUnit(RateSet.of(List.of(operation))));
+
+            SearchRun active = joint.run(REQUEST, PARAMETERS, SearchStrategy.ACTIVE);
+
+            assertEquals(1, active.candidates().size(), "one admitted pair");
+            assertEquals(List.of(29, 245), active.candidates().get(0).rateIds());
+            assertEquals(new SearchCounters.Snapshot(1, 1, 2, 1, 3, 3, 1, 0, 1),
+                    active.counters(List.of(215, 214)), "active counters of the overridden joint");
+        }
+    }
+
+    @Test
+    void countsSequentialOverriddenRailJointByItsActualOutput() {
+        Rate sea = SearchFixture.sea(29).build();
+        Rate admitted = SearchFixture.rail(245).placeAcross(214).build();
+        Rate filtered = SearchFixture.rail(246).placeAcross(215).build();
+        Rate operation = SearchFixture.dropOff(381).placeAcross(214).build();
+
+        // The override supplies both rows, so both are examined and both are admitted continuations.
+        SearchRun supplied = joint(new SeaUnit(RateSet.of(List.of(sea))),
+                suppliedJoint(admitted, filtered), new DropOffUnit(RateSet.of(List.of(operation))))
+                .run(REQUEST, PARAMETERS, SearchStrategy.SEQUENTIAL);
+        assertEquals(1, supplied.candidates().size());
+        assertEquals(List.of(29, 245), supplied.candidates().get(0).rateIds());
+        assertEquals(new SearchCounters.Snapshot(1, 1, 2, 2, 3, 2, 2, 1, 1),
+                supplied.counters(List.of(215, 214)), "sequential counters of a supplied joint");
+
+        // The override narrows the joint output to one row, so only that row is admitted.
+        SearchRun narrowed = joint(new SeaUnit(RateSet.of(List.of(sea))),
+                narrowedJoint(admitted, filtered), new DropOffUnit(RateSet.of(List.of(operation))))
+                .run(REQUEST, PARAMETERS, SearchStrategy.SEQUENTIAL);
+        assertEquals(1, narrowed.candidates().size());
+        assertEquals(List.of(29, 245), narrowed.candidates().get(0).rateIds());
+        assertEquals(new SearchCounters.Snapshot(1, 1, 2, 1, 2, 2, 1, 0, 1),
+                narrowed.counters(List.of(215, 214)), "sequential counters of a narrowed joint");
+    }
+
     private static SearchRun smallScenario(SearchStrategy strategy) {
         Rate sea = SearchFixture.sea(1).build();
         Rate first = SearchFixture.rail(200).placeAcross(214).build();
@@ -407,6 +454,30 @@ class Task007SequentialStrategyTest {
                 sea,
                 new SingleRateUnit(empty),
                 new RoadUnit(empty, dropOff));
+    }
+
+    /** An override that returns rows it never visited. */
+    private static RailUnit suppliedJoint(Rate first, Rate second) {
+        return new RailUnit(RateSet.of(List.of())) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                return List.of(first, second);
+            }
+        };
+    }
+
+    /** An override that calls the common joint and keeps one of its rows. */
+    private static RailUnit narrowedJoint(Rate first, Rate second) {
+        return new RailUnit(RateSet.of(List.of(first, second))) {
+            @Override
+            public List<Rate> connections(Rate ignored, SearchRequest ignoredRequest,
+                    SearchParameters ignoredParameters) {
+                return super.connections(ignored, ignoredRequest, ignoredParameters).stream()
+                        .filter(rate -> rate.id() == first.id())
+                        .toList();
+            }
+        };
     }
 
 }

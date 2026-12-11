@@ -24,22 +24,39 @@ public class RailUnit {
     /**
      * TASK-002 joint plus the {@code place_across} values admitted by the Drop Off branch.
      *
-     * <p>The common joint stays virtual, as in the accepted search, so a subclass override is
-     * observed. The additional filter is part of the same Rail local stage: continuations that pass
-     * the common joint but not {@code place_across} are removed from the passed count.
+     * <p>The additional filter is part of the same Rail local stage: the examined rows are the ones
+     * the joint returned, and the passed rows are the ones left after {@code place_across}.
      */
     public List<Rate> connections(Rate sea, SearchRequest request, Set<Integer> allowedPlaceAcross,
             SearchParameters parameters) {
         SearchCounters.Stage stage = SearchCounters.continuationsStage();
+        long examinedBefore = stage.examinedCount();
         long passedBefore = stage.passedCount();
-        List<Rate> common = connections(sea, request, parameters);
-        long addedPassed = stage.passedCount() - passedBefore;
+        List<Rate> common = joint(sea, request, parameters);
         List<Rate> accepted = common.stream()
                 .filter(rate -> rate.placeAcross() != null
                         && allowedPlaceAcross.contains(rate.placeAcross()))
                 .toList();
-        stage.discarded(Math.min(addedPassed, common.size() - accepted.size()));
+        stage.reconcile(examinedBefore, passedBefore,
+                Math.max(stage.examinedCount() - examinedBefore, common.size()), accepted.size());
         return accepted;
+    }
+
+    /**
+     * The common M-01–M-04 joint as one Rail local stage.
+     *
+     * <p>{@link #connections(Rate, SearchRequest, SearchParameters)} stays virtual, so an override is
+     * observed. An override may return rows it never visited, therefore the stage is reconciled with
+     * the actual output: every returned row is examined and admitted once.
+     */
+    List<Rate> joint(Rate sea, SearchRequest request, SearchParameters parameters) {
+        SearchCounters.Stage stage = SearchCounters.continuationsStage();
+        long examinedBefore = stage.examinedCount();
+        long passedBefore = stage.passedCount();
+        List<Rate> common = connections(sea, request, parameters);
+        stage.reconcile(examinedBefore, passedBefore,
+                Math.max(stage.examinedCount() - examinedBefore, common.size()), common.size());
+        return common;
     }
 
     /**

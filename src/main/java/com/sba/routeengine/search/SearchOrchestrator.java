@@ -128,7 +128,7 @@ public final class SearchOrchestrator {
         List<Rate> destinationOperations = null;
         List<Candidate> candidates = new ArrayList<>();
         for (Rate seaRate : seaRoots) {
-            for (Rate railRate : rail.connections(seaRate, request, parameters)) {
+            for (Rate railRate : rail.joint(seaRate, request, parameters)) {
                 if (destinationOperations == null) {
                     destinationOperations = dropOff.atDestination(request, parameters);
                 }

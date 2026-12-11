@@ -37,13 +37,23 @@ final class SearchCounters {
 
         void passed();
 
-        /** Passed records of this stage so far; used to adjust a filter applied after a virtual step. */
+        /** Examined records of this stage so far; the mark taken before a virtual step. */
+        default long examinedCount() {
+            return 0;
+        }
+
+        /** Passed records of this stage so far; the mark taken before a virtual step. */
         default long passedCount() {
             return 0;
         }
 
-        /** Removes records that passed an earlier part of the same stage but failed a later filter. */
-        default void discarded(long count) {
+        /**
+         * Aligns the records recorded since the given marks with the actual output of a virtual
+         * step. An override may return rows it never visited and may drop rows the joint admitted,
+         * so the examined delta never falls below the returned rows and the passed delta becomes
+         * the output of the step.
+         */
+        default void reconcile(long examinedBefore, long passedBefore, long examined, long passed) {
         }
     }
 
@@ -174,13 +184,23 @@ final class SearchCounters {
         }
 
         @Override
+        public long examinedCount() {
+            return examined;
+        }
+
+        @Override
         public long passedCount() {
             return passed;
         }
 
         @Override
-        public void discarded(long count) {
-            passed -= Math.min(passed, count);
+        public void reconcile(long examinedBefore, long passedBefore, long examinedTarget,
+                long passedTarget) {
+            long recorded = this.examined - examinedBefore;
+            if (examinedTarget > recorded) {
+                this.examined += examinedTarget - recorded;
+            }
+            this.passed = passedBefore + passedTarget;
         }
 
         private void add(Counter other) {

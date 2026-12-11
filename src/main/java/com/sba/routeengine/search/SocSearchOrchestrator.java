@@ -35,7 +35,7 @@ public final class SocSearchOrchestrator {
         }
         List<SocResult> results = new ArrayList<>();
         for (Rate seaRate : socSea.roots(Rate.SOC_SEA, request, parameters)) {
-            for (Rate railRate : rail.connections(seaRate, request, parameters)) {
+            for (Rate railRate : rail.joint(seaRate, request, parameters)) {
                 SearchCounters.mergeAttempt();
                 List<Rate> rents = rent.matching(directionRents, seaRate, railRate);
                 if (rents.size() > 1) {
