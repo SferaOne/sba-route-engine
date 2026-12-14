@@ -46,7 +46,8 @@ final class JointSearchOrchestrator {
 
         SearchCounters directCounters = new SearchCounters();
         try (SearchCounters.Scope ignored = SearchCounters.use(directCounters)) {
-            for (Rate rate : singles.roots(Rate.DIRECT, request, parameters)) {
+            for (Rate rate : SearchDiagnostics.timed("952",
+                    () -> singles.roots(Rate.DIRECT, request, parameters))) {
                 candidates.add(RouteCandidate.single(rate));
                 SearchCounters.candidate();
             }
@@ -55,7 +56,8 @@ final class JointSearchOrchestrator {
 
         SearchCounters endToEndCounters = new SearchCounters();
         try (SearchCounters.Scope ignored = SearchCounters.use(endToEndCounters)) {
-            for (Rate rate : singles.roots(Rate.END_TO_END, request, parameters)) {
+            for (Rate rate : SearchDiagnostics.timed("519",
+                    () -> singles.roots(Rate.END_TO_END, request, parameters))) {
                 candidates.add(RouteCandidate.single(rate));
                 SearchCounters.candidate();
             }
@@ -64,7 +66,8 @@ final class JointSearchOrchestrator {
 
         SearchCounters seaRailCounters = new SearchCounters();
         try (SearchCounters.Scope ignored = SearchCounters.use(seaRailCounters)) {
-            for (Candidate candidate : seaRail.search(request, parameters, strategy)) {
+            for (Candidate candidate : SearchDiagnostics.timed("sea-rail",
+                    () -> seaRail.search(request, parameters, strategy))) {
                 candidates.add(RouteCandidate.seaRail(candidate));
             }
         }
@@ -72,7 +75,8 @@ final class JointSearchOrchestrator {
 
         SearchCounters socCounters = new SearchCounters();
         try (SearchCounters.Scope ignored = SearchCounters.use(socCounters)) {
-            for (SocResult result : socSeaRail.search(request, parameters)) {
+            for (SocResult result : SearchDiagnostics.timed("soc",
+                    () -> socSeaRail.search(request, parameters))) {
                 candidates.add(RouteCandidate.soc(result));
             }
         }
@@ -80,11 +84,18 @@ final class JointSearchOrchestrator {
 
         SearchCounters roadCounters = new SearchCounters();
         try (SearchCounters.Scope ignored = SearchCounters.use(roadCounters)) {
-            for (Rate seaRate : sea.roots(request, parameters)) {
-                for (RoadConnection connection : road.connections(seaRate, request, parameters)) {
-                    candidates.add(RouteCandidate.seaRoad(seaRate, connection));
+            List<RouteCandidate> roadCandidates = SearchDiagnostics.timed("road", () -> {
+                List<RouteCandidate> result = new ArrayList<>();
+                for (Rate seaRate : SearchDiagnostics.timed("road.sea",
+                        () -> sea.roots(request, parameters))) {
+                    for (RoadConnection connection : SearchDiagnostics.timed("road.connections",
+                            () -> road.connections(seaRate, request, parameters))) {
+                        result.add(RouteCandidate.seaRoad(seaRate, connection));
+                    }
                 }
-            }
+                return result;
+            });
+            candidates.addAll(roadCandidates);
         }
         counters.put(List.of(Rate.SEA, Rate.ROAD), roadCounters.snapshot());
 

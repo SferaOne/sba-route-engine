@@ -49,9 +49,11 @@ public final class SearchOrchestrator {
             scope = SearchCounters.use(counters);
         }
         try {
-            return strategy == SearchStrategy.ACTIVE
-                    ? active(request, parameters, counters)
-                    : sequential(request, parameters);
+            return switch (strategy) {
+                case ACTIVE -> active(request, parameters, counters);
+                case ACTIVE_INLINE -> activeInline(request, parameters);
+                case SEQUENTIAL -> sequential(request, parameters);
+            };
         } finally {
             if (scope != null) {
                 scope.close();
@@ -65,85 +67,128 @@ public final class SearchOrchestrator {
         List<Rate> destinationOperations;
         SearchCounters seaBranchCounters = new SearchCounters();
         SearchCounters destinationBranchCounters = new SearchCounters();
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            CompletableFuture<List<Rate>> seaBranch = CompletableFuture.supplyAsync(
-                    () -> SearchCounters.counted(seaBranchCounters,
-                            () -> sea.roots(request, parameters)), executor);
-            CompletableFuture<List<Rate>> destinationBranch = CompletableFuture.supplyAsync(
-                    () -> SearchCounters.counted(destinationBranchCounters,
-                            () -> dropOff.atDestination(request, parameters)), executor);
+        long parallelStart = SearchDiagnostics.start();
+        try {
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                CompletableFuture<List<Rate>> seaBranch = CompletableFuture.supplyAsync(
+                        () -> SearchCounters.counted(seaBranchCounters,
+                                () -> SearchDiagnostics.timed("sea",
+                                        () -> sea.roots(request, parameters))), executor);
+                CompletableFuture<List<Rate>> destinationBranch = CompletableFuture.supplyAsync(
+                        () -> SearchCounters.counted(destinationBranchCounters,
+                                () -> SearchDiagnostics.timed("dropoff",
+                                        () -> dropOff.atDestination(request, parameters))),
+                        executor);
 
-            Throwable failure = null;
-            try {
-                seaRoots = seaBranch.join();
-            } catch (CompletionException e) {
-                seaRoots = null;
-                failure = unwrap(e);
-            }
-            try {
-                destinationOperations = destinationBranch.join();
-            } catch (CompletionException e) {
-                destinationOperations = null;
-                if (failure == null) {
+                Throwable failure = null;
+                try {
+                    seaRoots = seaBranch.join();
+                } catch (CompletionException e) {
+                    seaRoots = null;
                     failure = unwrap(e);
                 }
+                try {
+                    destinationOperations = destinationBranch.join();
+                } catch (CompletionException e) {
+                    destinationOperations = null;
+                    if (failure == null) {
+                        failure = unwrap(e);
+                    }
+                }
+                if (failure != null) {
+                    throw propagate(failure);
+                }
             }
-            if (failure != null) {
-                throw propagate(failure);
-            }
+        } finally {
+            SearchDiagnostics.recordSince("parallel.wall", parallelStart);
         }
         counters.add(seaBranchCounters);
         counters.add(destinationBranchCounters);
 
-        List<Candidate> candidates = new ArrayList<>();
-        for (Rate seaRate : seaRoots) {
-            List<Rate> compatible = dropOff.compatibleWith(seaRate, destinationOperations);
-            Set<Integer> allowedPlaceAcross = compatible.stream()
-                    .map(Rate::placeAcross)
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toUnmodifiableSet());
-            if (allowedPlaceAcross.isEmpty()) {
-                continue;
-            }
-            for (Rate railRate : rail.connections(seaRate, request, allowedPlaceAcross, parameters)) {
-                SearchCounters.mergeAttempt();
-                Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, compatible);
-                if (dropOffIds.isEmpty()) {
-                    SearchCounters.mergeRejected();
+        return merge(seaRoots, destinationOperations, request, parameters);
+    }
+
+    /**
+     * TASK-008 control: the two initial branches run sequentially in the request thread, then the
+     * same early Rail selection and Merge as ACTIVE. It uses the request counters directly.
+     */
+    private List<Candidate> activeInline(SearchRequest request, SearchParameters parameters) {
+        List<Rate> seaRoots = SearchDiagnostics.timed("sea",
+                () -> sea.roots(request, parameters));
+        List<Rate> destinationOperations = SearchDiagnostics.timed("dropoff",
+                () -> dropOff.atDestination(request, parameters));
+        return merge(seaRoots, destinationOperations, request, parameters);
+    }
+
+    private List<Candidate> merge(List<Rate> seaRoots, List<Rate> destinationOperations,
+            SearchRequest request, SearchParameters parameters) {
+        long mergeStart = SearchDiagnostics.start();
+        try {
+            List<Candidate> candidates = new ArrayList<>();
+            for (Rate seaRate : seaRoots) {
+                List<Rate> compatible = SearchDiagnostics.timed("dropoff.compatible",
+                        () -> dropOff.compatibleWith(seaRate, destinationOperations));
+                Set<Integer> allowedPlaceAcross = compatible.stream()
+                        .map(Rate::placeAcross)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toUnmodifiableSet());
+                if (allowedPlaceAcross.isEmpty()) {
                     continue;
                 }
-                SearchCounters.candidate();
-                candidates.add(Candidate.of(seaRate, railRate, dropOffIds));
+                for (Rate railRate : SearchDiagnostics.timed("rail",
+                        () -> rail.connections(seaRate, request, allowedPlaceAcross, parameters))) {
+                    SearchCounters.mergeAttempt();
+                    Set<Integer> dropOffIds = SearchDiagnostics.timed("dropoff.matching",
+                            () -> dropOff.matching(seaRate, railRate, compatible));
+                    if (dropOffIds.isEmpty()) {
+                        SearchCounters.mergeRejected();
+                        continue;
+                    }
+                    SearchCounters.candidate();
+                    candidates.add(Candidate.of(seaRate, railRate, dropOffIds));
+                }
             }
+            candidates.sort(Comparator.comparing(Candidate::key));
+            return List.copyOf(candidates);
+        } finally {
+            SearchDiagnostics.recordSince("merge", mergeStart);
         }
-        candidates.sort(Comparator.comparing(Candidate::key));
-        return List.copyOf(candidates);
     }
 
     private List<Candidate> sequential(SearchRequest request, SearchParameters parameters) {
-        List<Rate> seaRoots = sea.roots(request, parameters);
+        List<Rate> seaRoots = SearchDiagnostics.timed("sea",
+                () -> sea.roots(request, parameters));
         if (seaRoots.isEmpty()) {
             return List.of();
         }
-        List<Rate> destinationOperations = null;
-        List<Candidate> candidates = new ArrayList<>();
-        for (Rate seaRate : seaRoots) {
-            for (Rate railRate : rail.joint(seaRate, request, parameters)) {
-                if (destinationOperations == null) {
-                    destinationOperations = dropOff.atDestination(request, parameters);
+        long mergeStart = SearchDiagnostics.start();
+        try {
+            List<Rate> destinationOperations = null;
+            List<Candidate> candidates = new ArrayList<>();
+            for (Rate seaRate : seaRoots) {
+                for (Rate railRate : SearchDiagnostics.timed("rail",
+                        () -> rail.joint(seaRate, request, parameters))) {
+                    if (destinationOperations == null) {
+                        destinationOperations = SearchDiagnostics.timed("dropoff",
+                                () -> dropOff.atDestination(request, parameters));
+                    }
+                    List<Rate> operations = destinationOperations;
+                    SearchCounters.mergeAttempt();
+                    Set<Integer> dropOffIds = SearchDiagnostics.timed("dropoff.matching",
+                            () -> dropOff.matching(seaRate, railRate, operations));
+                    if (dropOffIds.isEmpty()) {
+                        SearchCounters.mergeRejected();
+                        continue;
+                    }
+                    SearchCounters.candidate();
+                    candidates.add(Candidate.of(seaRate, railRate, dropOffIds));
                 }
-                SearchCounters.mergeAttempt();
-                Set<Integer> dropOffIds = dropOff.matching(seaRate, railRate, destinationOperations);
-                if (dropOffIds.isEmpty()) {
-                    SearchCounters.mergeRejected();
-                    continue;
-                }
-                SearchCounters.candidate();
-                candidates.add(Candidate.of(seaRate, railRate, dropOffIds));
             }
+            candidates.sort(Comparator.comparing(Candidate::key));
+            return List.copyOf(candidates);
+        } finally {
+            SearchDiagnostics.recordSince("merge", mergeStart);
         }
-        candidates.sort(Comparator.comparing(Candidate::key));
-        return List.copyOf(candidates);
     }
 
     private static Throwable unwrap(CompletionException failure) {

@@ -27,6 +27,26 @@ dependencies {
 tasks.named('bootJar') { enabled = false }
 tasks.named('jar') { enabled = true }
 
+// TASK-008 offline benchmark. The coordinator starts one child JVM per measured repeat with the
+// agreed G1 heap arguments and writes raw records plus an aggregate under -Ptask008Output.
+tasks.register('task008Benchmark', JavaExec) {
+    group = 'verification'
+    description = 'TASK-008 offline benchmark (profiles: smoke, full)'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass.set('com.sba.routeengine.search.Task008Benchmark')
+    workingDir = projectDir
+    jvmArgs '-XX:+UseG1GC', '-Xms1g', '-Xmx1g'
+    outputs.upToDateWhen { false }
+    doFirst {
+        if (!project.hasProperty('task008Output')) {
+            throw new GradleException('task008Benchmark requires -Ptask008Output=<directory>')
+        }
+        String profile = project.findProperty('task008Profile') ?: 'smoke'
+        args = ["--profile=${profile}", "--output=${project.property('task008Output')}"]
+    }
+}
+
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
 

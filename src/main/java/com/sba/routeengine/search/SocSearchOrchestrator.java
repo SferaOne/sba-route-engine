@@ -29,29 +29,38 @@ public final class SocSearchOrchestrator {
     }
 
     public List<SocResult> search(SearchRequest request, SearchParameters parameters) {
-        List<Rate> directionRents = rent.direction(request);
+        List<Rate> directionRents = SearchDiagnostics.timed("rent.direction",
+                () -> rent.direction(request));
         if (directionRents.isEmpty()) {
             return List.of();
         }
-        List<SocResult> results = new ArrayList<>();
-        for (Rate seaRate : socSea.roots(Rate.SOC_SEA, request, parameters)) {
-            for (Rate railRate : rail.joint(seaRate, request, parameters)) {
-                SearchCounters.mergeAttempt();
-                List<Rate> rents = rent.matching(directionRents, seaRate, railRate);
-                if (rents.size() > 1) {
-                    Set<Integer> ids = new TreeSet<>();
-                    rents.forEach(rate -> ids.add(rate.id()));
-                    throw new SocAmbiguityException(seaRate.id(), railRate.id(), ids);
-                }
-                if (rents.size() == 1) {
-                    SearchCounters.candidate();
-                    results.add(SocResult.of(seaRate, railRate, rents.get(0)));
-                } else {
-                    SearchCounters.mergeRejected();
+        long mergeStart = SearchDiagnostics.start();
+        try {
+            List<SocResult> results = new ArrayList<>();
+            for (Rate seaRate : SearchDiagnostics.timed("soc.sea",
+                    () -> socSea.roots(Rate.SOC_SEA, request, parameters))) {
+                for (Rate railRate : SearchDiagnostics.timed("soc.rail",
+                        () -> rail.joint(seaRate, request, parameters))) {
+                    SearchCounters.mergeAttempt();
+                    List<Rate> rents = SearchDiagnostics.timed("rent.matching",
+                            () -> rent.matching(directionRents, seaRate, railRate));
+                    if (rents.size() > 1) {
+                        Set<Integer> ids = new TreeSet<>();
+                        rents.forEach(rate -> ids.add(rate.id()));
+                        throw new SocAmbiguityException(seaRate.id(), railRate.id(), ids);
+                    }
+                    if (rents.size() == 1) {
+                        SearchCounters.candidate();
+                        results.add(SocResult.of(seaRate, railRate, rents.get(0)));
+                    } else {
+                        SearchCounters.mergeRejected();
+                    }
                 }
             }
+            results.sort(Comparator.comparing(SocResult::key));
+            return List.copyOf(results);
+        } finally {
+            SearchDiagnostics.recordSince("soc.merge", mergeStart);
         }
-        results.sort(Comparator.comparing(SocResult::key));
-        return List.copyOf(results);
     }
 }
