@@ -1,266 +1,350 @@
 # Implementation report — TASK-008 benchmark and concurrent computations
 
+Rework after review attempt 1. All six review findings are addressed in the benchmark harness; the
+approved SDD, accepted tests/resources, public behavior, dependencies and workflow status were not
+edited. The measured code is the current working tree: it is identified below by Git HEAD, the dirty
+state, the tracked diff hash and a SHA-256 manifest of all 37 source files used by the benchmark.
+
+| Field | Value |
+| --- | --- |
+| Base | `a2a53d54d49461034fd2b2982612d0ab7ea8d12e` |
+| Reviewed candidate | `f40905451d70c14d41725ed1771718f52a37d19b` |
+| Review commit = measured Git HEAD | `dfca4e749c5cd2ae83bc800f31ba5d96aed1f5ab` (“TASK-008 Rework. Itration 1”) |
+| Workflow status | `REWORK_REQUIRED` (unchanged by Implementer) |
+| Working tree during the series | dirty=true (rework is uncommitted, as required) |
+| Tracked diff SHA-256 | `4cadbd54e50efea1d7af11f0c1aa90ae5835b499c84abd738d5a8dcdeaa6306c` |
+| Source tree SHA-256 (37 files) | `a7fdc5b9290651083c33021f6dba25dc0406b42f565ffe7d5fa6579a60be1dea` |
+| Archive | `/tmp/sba-task008.2NIdMp/sba-task008-evidence.tar.gz` |
+| Archive SHA-256 | `96a3d75ea001f82180b8baa8ce4789a631ba09d26138454f453b0e2a2ae88944` |
+
 ## 1. Candidate changes / files
 
-The candidate adds the internal `ACTIVE_INLINE` control mode, opt-in diagnostic stage timers, and
-the offline `task008Benchmark` task with `smoke` and `full` profiles. The standard public entry point
-still runs `ACTIVE`; no dependency, existing task, reference file, accepted test, manifest or
-approved SDD was changed.
+This rework changes only the benchmark harness and its tests; it adds no dependency and does not
+change search behavior. The candidate's `ACTIVE_INLINE` control, diagnostic timers and Gradle task
+registration are unchanged from the reviewed candidate commit.
 
 | File | Change |
 | --- | --- |
-| `src/main/java/com/sba/routeengine/search/SearchStrategy.java` | Adds the package-private `ACTIVE_INLINE` control between `ACTIVE` and `SEQUENTIAL`. |
-| `src/main/java/com/sba/routeengine/search/SearchOrchestrator.java` | `ACTIVE_INLINE` runs Sea and Drop Off sequentially in the request thread, then reuses the extracted early Rail selection and Merge. `ACTIVE` keeps its two virtual-thread branches and failure propagation. Diagnostic timers wrap the actual Sea, Drop Off, Rail and Merge calls; they are off unless a collector is installed. |
-| `src/main/java/com/sba/routeengine/search/JointSearchOrchestrator.java` | Diagnostic timers around 952, 519, Sea → Rail, SOC, Road and the nested Road Sea/connection calls. Candidate order and counters are unchanged. |
-| `src/main/java/com/sba/routeengine/search/SocSearchOrchestrator.java` | Diagnostic timers around Rent direction, Rent matching, SOC Sea/Rail and SOC Merge. Behavior is unchanged. |
-| `src/main/java/com/sba/routeengine/search/SearchDiagnostics.java` | New opt-in process-wide collector for nested stage timings; `timed` is a no-op when disabled. It is enabled only for a separate diagnostic process. |
-| `src/test/java/com/sba/routeengine/search/Task008ActiveInlineTest.java` | 4 tests: same candidates/counters as ACTIVE, inline thread order, Sea failure before Drop Off, four concurrent requests with isolated counters. |
-| `src/test/java/com/sba/routeengine/search/Task008BenchmarkModel.java` | Matrix, nearest-rank percentile, accounting and median/range helpers. |
-| `src/test/java/com/sba/routeengine/search/Task008Benchmark.java` | Offline coordinator, single measured process, equivalence guard, warmup/measurement windows, raw journals, diagnostics, summary and SHA-256 index. |
-| `src/test/java/com/sba/routeengine/search/Task008BenchmarkTest.java` | 7 tests: nearest-rank arithmetic, accounting, full 36-run matrix and rotation, smoke profile, median/range/overlap, summary metric extraction. |
-| `src/test/java/com/sba/routeengine/search/Task008DiagnosticsTest.java` | 3 tests: collector aggregation/inert scope, ACTIVE and ACTIVE_INLINE stage names, no collector outside its scope. |
-| `src/test/java/com/sba/routeengine/search/Task008BenchmarkOutputTest.java` | One child-JVM smoke run of the single-process entry: process launch, guard, journal keys, raw offsets and counters. |
-| `build.gradle` | Registers `task008Benchmark` on the existing test runtime classpath with the agreed G1 heap arguments; no dependency or existing task change. |
-| `specs/TASK-008/implementation.md` | This report. |
+| `src/test/java/com/sba/routeengine/search/Task008Benchmark.java` | Loads the snapshot and builds one `Orchestrators` set inside the load interval; takes the heap snapshot after it; reuses that set for the guard and all measurements. Starts the window only after every worker is ready, uses one `requestStart` for admission and the sample, keeps counter/report conversions out of the window, and snapshots GC immediately at the window boundaries. Rewrites summary admission: exit codes, missing journals, excluded runs, sample volume, metrics and raw samples are validated; only complete configurations get metrics/comparisons; excluded ones produce `excluded`/`problems`; the coordinator writes the summary before throwing. Records revision, source manifest, input hashes and effective limits. |
+| `src/test/java/com/sba/routeengine/search/Task008BenchmarkModel.java` | Smoke profile is 1 s warmup / 2 s window / 20 samples; full remains 15 s / 30 s / 1,000. Extension doubles the window for all three modes of one scenario+concurrency pair. |
+| `src/test/java/com/sba/routeengine/search/Task008BenchmarkTest.java` | Adds admission regressions: complete series needs no extension; a pure sample shortfall is the only retryable condition; request errors, non-zero exit codes, missing journals and excluded runs block retry and are reported. |
+| `src/test/java/com/sba/routeengine/search/Task008Environment.java` (new) | Records Git HEAD/subject, dirty state, tracked diff hash, a 37-file source SHA-256 manifest and its tree hash, 11 input hashes, OS/CPU/memory, cgroup files, `/proc/self/status` CPU/memory affinity and JVM args. |
+| `src/test/java/com/sba/routeengine/search/Task008EnvironmentTest.java` (new) | 3 tests: the source-tree hash is stable and covers the benchmark sources, revision captures HEAD/dirty/diff/tree, and limits include processors, heap, cgroup and affinity. |
+| `src/test/java/com/sba/routeengine/search/Task008Equivalence.java` (new) | Full candidate-multiset comparison (exact instances first, then key, topology, arm IDs, places, dates, operations and multiplicity) and field-by-field counter comparison; errors name topology, key and field. |
+| `src/test/java/com/sba/routeengine/search/Task008EquivalenceTest.java` (new) | 5 tests for key/field/multiplicity and counter differences. |
 
-`specs/TASK-008/status.json` was changed by `tk-approve` only, not manually. The old
-`specs/TASK-008/change-request.md` was not touched.
+No `src/main/.../search/**` file changed in this rework; the reviewed candidate's main-code delta
+(`SearchStrategy`, `SearchOrchestrator`, `JointSearchOrchestrator`, `SocSearchOrchestrator`,
+`SearchDiagnostics`) and `build.gradle` task registration remain as reviewed. The candidate test
+files `Task008ActiveInlineTest`, `Task008BenchmarkOutputTest` and `Task008DiagnosticsTest` are also
+unchanged; their 8 tests are included in the 31 TASK-008 tests below.
 
 ## 2. Commands, exit codes, actual results
 
-All commands were run from the repository root with:
-
-```sh
-export JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5
-export PATH="$JAVA_HOME/bin:$PATH"
-```
+All project commands ran from the project root with
+`JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5` and `PATH="$JAVA_HOME/bin:$PATH"`. The two verifier
+commands ran from `/tmp/sba-task008.2NIdMp` and took the repository root as their second argument.
 
 | Command | Exit | Actual result |
 | --- | ---: | --- |
-| `python3 "$HOME/.workflow/workflow.py" check TASK-008` | 0 | `APPROVED`, attempt 0, hashes matched |
-| `java -version` | 0 | Corretto 21.0.5, OpenJDK 21.0.5+11-LTS |
+| `python3 "$HOME/.workflow/workflow.py" check TASK-008` | 0 | `REWORK_REQUIRED`; spec/plan/tasks hashes matched |
+| `java -version` | 0 | `openjdk version "21.0.5" 2024-10-15 LTS`, Corretto 21.0.5.11.1 |
 | `./gradlew --version` | 0 | Gradle 8.12.1, launcher JVM Corretto 21.0.5 |
-| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 52s`; build includes the test task |
-| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task008*Test' --rerun-tasks` | 0 | 4 suites, 15 tests, 0 failures, 0 errors, 0 skipped (JUnit XML) |
-| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task007*Test' --rerun-tasks` | 0 | 2 suites, 26 tests, 0 failures, 0 errors, 0 skipped (JUnit XML) |
-| `./gradlew --offline test --rerun-tasks` | 0 | 28 suites, 209 tests, 0 failures, 0 errors, 0 skipped; 194 accepted tests + 15 TASK-008 tests |
-| `./gradlew --offline task008Benchmark -Ptask008Profile=smoke -Ptask008Output=/tmp/sba-task008-fixed.l9cIlR/smoke` | 0 | `BUILD SUCCESSFUL in 34s`; 6 measured child JVMs, 2 configurations, format/journal checks only |
-| `./gradlew --offline task008Benchmark -Ptask008Profile=full -Ptask008Output=/tmp/sba-task008-fixed.l9cIlR/full` | 0 | `BUILD SUCCESSFUL in 41m 45s`; 36 final measured JVMs + 9 primary-series JVMs + 6 diagnostic JVMs |
-| `python3 /tmp/sba-task008-fixed.l9cIlR/verify.py /tmp/sba-task008-fixed.l9cIlR/full full` | 0 | 462,273 independent checks, 0 problems (raw `run.json` -> percentiles, throughput, load, heap, counters, matrix) |
-| `python3 /tmp/sba-task008-fixed.l9cIlR/verify.py /tmp/sba-task008-fixed.l9cIlR/smoke` | 0 | 1,410 independent checks, 0 problems |
+| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 53s`, 7 tasks executed |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task008*Test' --rerun-tasks` | 0 | 6 suites, 31 tests, 0 failures/errors/skips |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task007*Test' --rerun-tasks` | 0 | 2 suites, 26 tests, 0 failures/errors/skips |
+| `./gradlew --offline test --rerun-tasks` | 0 | 30 suites, 225 tests, 0 failures/errors/skips (194 accepted + 31 TASK-008) |
+| `./gradlew --offline task008Benchmark -Ptask008Profile=smoke -Ptask008Output="$task008_output/smoke"` | 0 | 6 child JVMs; windows 2 s; 50–125 completions; 0 errors; all included |
+| `./gradlew --offline task008Benchmark -Ptask008Profile=full -Ptask008Output="$task008_output/full"` | 0 | `BUILD SUCCESSFUL in 42m 7s`; 45 measured journals + 6 diagnostics; 36 final runs |
 | `git diff --check` | 0 | no whitespace errors |
+| `python3 /tmp/sba-task008.2NIdMp/verify_task008.py full /home/maxim/Documents/Docs/miSources/java/sba-route-engine` | 0 | 291,133 independent checks, 0 problems |
+| `python3 /tmp/sba-task008.2NIdMp/verify_task008.py smoke /home/maxim/Documents/Docs/miSources/java/sba-route-engine` | 0 | 2,593 independent checks, 0 problems |
 
-TDD checkpoints observed:
+`task008_output` was a fresh `mktemp -d /tmp/sba-task008.XXXXXX` directory
+(`/tmp/sba-task008.2NIdMp`). All benchmark output is outside tracked files. The smoke profile is a
+process/format probe, not a performance proof; the full profile is the measured matrix.
 
-- `Task008ActiveInlineTest` failed to compile before `SearchStrategy.ACTIVE_INLINE` existed.
-- `Task008BenchmarkTest` failed to compile before the model existed.
-- `Task008DiagnosticsTest` failed to compile before the collector existed.
-- The summary metric test failed to compile before `Task008Benchmark.summaryMetrics` existed.
-- An early output test loaded a second full snapshot inside the Gradle test JVM and ran out of
-  heap; it now launches the benchmark in a child JVM, matching the process boundary. The full suite
-  then passed.
-- An initial full benchmark artifact was discarded after independent recomputation found that the
-  summary truncated throughput to integers and read `loadDurationNanos` as zero. The extraction was
-  fixed, a regression test was added, the smoke profile was rechecked, and the full matrix was
-  rerun. The artifact below is from the corrected code; no measurement protocol changed.
+## 3. Review findings and resolution
 
-## 3. AC evidence
+1. **Load and heap excluded part of the working indexes; reference hashing was inside the load;
+   CSVs were hashed twice.** `prepare()` now verifies the three reference hashes in its own timed
+   interval, then times exactly the eight CSV reads plus construction of the single `Orchestrators`
+   instance (Sea/Rail/Drop Off, SOC with `RentUnit.byDirection`, the combined 952/519
+   `SingleRateUnit`, Road). The post-load heap snapshot is taken after this construction, and the
+   same instance is used by the guard and the measured runner. `RateCsvLoader` verifies each CSV
+   SHA once. Evidence: every journal has `load.structuresBuilt=true`, seven named
+   `load.searchStructures`, `load.referenceVerificationNanos` of 58.98–73.69 ms, load of
+   2,449.1–3,068.4 ms and heap delta of 157.5–157.8 MB (the previous report's 156.3 MB was taken
+   before these indexes were built). The independent verifier checked 8 sources / 489,605 rows and
+   the positive post-GC heap delta in all 45 measured journals.
+2. **The window started before workers were ready; admission and reporting work polluted it.** The
+   measure loop now waits on the readiness latch before setting `windowStart`, releases the workers
+   at that timestamp, and uses one `requestStart` both for admission and for `startOffsetNanos`.
+   The runner only invokes the search; candidate/counter comparison happens in the guard before
+   warmup, and aggregation after joins. GC snapshots are taken immediately before releasing the
+   workers and at the deadline before joins/aggregation. Evidence in all 36 final runs: first request
+   offsets 12,201–64,688 ns (previously 1.50–4.72 ms), worker start spread 0–90,687 ns, GC “before”
+   offset −49…−123 ns, GC “after” offset within 0.24 ms of the deadline. The 4-concurrency journals
+   contain four first requests inside that spread.
+3. **The summary admitted incomplete series and used excluded results.** `validateRun` now requires
+   `exitCode=0`, an existing `run.json`, matching id/profile/scenario/mode/concurrency/repeat/window,
+   `included=true`, `errors=0`, zero counter/result mismatches, `equivalence.passed=true`, at least
+   `minSamples` completed samples, positive metrics, raw samples and no exclusion reasons. Metrics
+   and comparisons are emitted only for a complete 3×3 group; an excluded group gets empty metrics,
+   no comparisons, an `excluded` entry and a `problems` entry. A pure sample shortfall is the only
+   retryable condition; an exit code, missing journal, request error or equivalence failure is a hard
+   problem. After writing `summary.json`, the coordinator throws if `problems` is non-empty, so a
+   failed series cannot return success while keeping its report. Evidence: the 30 s `joint-c1`
+   attempt (all nine runs 863–927 samples) is preserved under `attempts/w30000` and excluded; the
+   final 60 s attempt has 1,541–1,812 samples and all runs included; the full summary has
+   `problems=[]` and `excluded=[]`. `Task008BenchmarkTest` covers the pure-shortfall, request-error,
+   exit-code, missing-journal and excluded-run cases.
+4. **The archive identified the base commit, not the measured code, and omitted limits.** Every
+   `run.json` and `environment.json` now record HEAD `dfca4e7`, subject, dirty=true, tracked diff
+   SHA-256, a 37-file source manifest with tree hash `a7fdc5b9…`, the 11 input hashes, and effective
+   limits: Linux 7.0.0-48-generic, x86_64, i5-1135G7, 8 visible CPUs, 38.85 GiB RAM, cgroup
+   `cpu.max=max 100000`, `cpu.weight=100`, `memory.max=max`, `memory.high=max`,
+   `Cpus_allowed_list=0-7`, `Mems_allowed_list=0`, max heap 1,073,741,824 bytes, measured JVM args
+   `-XX:+UseG1GC -Xms1g -Xmx1g`. The independent verifier recomputed every source file hash and the
+   tree hash from the actual working tree and checked the 45 measured journals; all 51 journals
+   (including the six diagnostics) share the same revision and limits. Because the rework is
+   deliberately uncommitted, the tree hash, not the base SHA, is the exact identity; submission will
+   register these same bytes.
+5. **The guard covered only `ACTIVE` at concurrency 4 and reported a generic error.** The guard now
+   compares the full candidate multiset (exact instance, then topology/key/rate IDs/places/dates/
+   operations/multiplicity) and all nine counter fields for every scenario, every mode, and both
+   concurrency 1 and 4, for every worker, against the single-run baseline. Failures name topology,
+   key, field, expected and actual. Each measured journal records 73 checks, including 60
+   per-worker result/counter checks, and all 45 journals report `equivalence.passed=true`, zero
+   result/counter violations, 139 Sea → Rail and 330 joint candidates. The 253-key/735-detail SQL
+   slice is checked once per key; detail-to-candidate correspondence remains covered by the
+   unchanged `Task006PublicRatesTest` (part of the 225 green tests).
+6. **The `joint-c1` conclusion contradicted the summary; p95 was not rechecked.** The conclusion is
+   recomputed from the new 60 s series. Both `joint-c1` comparison pairs overlap on this sample for
+   p50, p95, p99 and throughput (8 of 8 metric pairs): `ACTIVE_INLINE` p50 34.45 [33.61..36.76] ms
+   vs `SEQUENTIAL` 33.08 [33.00..33.95] ms, and throughput 28.83 [26.68..29.68] vs 30.12
+   [29.37..30.20] req/s; the
+   `ACTIVE`/`ACTIVE_INLINE` pair likewise overlaps (34.41 [33.39..36.77] vs 34.45 [33.61..36.76] ms;
+   28.95 [25.68..29.87] vs 28.83 [26.68..29.68] req/s). No direction is claimed for `joint-c1`. The
+   previous “all comparisons overlap” sentence was based on the old series/medians; it is replaced
+   by the range table in AC-004, which also lists p95 for every comparison.
+
+## 4. AC evidence
 
 ### AC-001 — three modes, standard entry and concurrent requests — PASSED
 
-Every full measured process ran the same guard before warmup; all 45 journals report
-`equivalence.passed=true`, and the verifier checked it independently. The guard performs 8 named
-checks:
+Every full measured process ran the guard before warmup on the same `Orchestrators` instance used for
+measurement. All 45 measured journals report `equivalence.passed=true`, zero result/counter
+violations, 139 Sea → Rail candidates and 330 joint candidates. The guard verifies the following (the
+journal records 73 named checks):
 
-- 11 SHA-256 values from the manifest: 8 source CSVs plus the saved request, tree and JSON;
-- the complete candidate multisets: 139 for Sea → Rail and 330 for the joint search;
-- the TASK-006 public slice: 253 unique keys and 735 details present;
-- `JointSearchOrchestrator.search(...)` equals the explicit `ACTIVE` run;
-- `ACTIVE`, `ACTIVE_INLINE` and `SEQUENTIAL` produce equal full multisets;
-- `ACTIVE` and `ACTIVE_INLINE` counters are equal;
-- 952/519 have zero Merge attempts, and composite Merge attempts equal candidates + rejections;
-- four concurrent requests retain result and counters for both scenarios.
+- complete candidate multisets for `ACTIVE` vs `ACTIVE_INLINE` and `ACTIVE` vs `SEQUENTIAL`;
+- identical `ACTIVE`/`ACTIVE_INLINE` counters and the accepted `SEQUENTIAL` excess;
+- the standard `search(...)` entry equals `ACTIVE` for both scenarios;
+- the joint topology split 10/2/139/121/58 and the 139/330 controlled counts;
+- 253 public keys present once and 735 reference details;
+- Merge sums and zero Merge work for 952/519;
+- result and counter equality for every worker at concurrency 1 and 4: 2 scenarios × 3 modes ×
+  (1 + 4 workers) × 2 checks = 60, plus 12 cross-mode checks and the final pass mark.
 
-`SearchStrategy.ACTIVE_INLINE` is implemented in `SearchOrchestrator.activeInline`: `sea.roots`,
-`dropOff.atDestination`, then the same private `merge(...)` body used by `ACTIVE`. The test
-`Task008ActiveInlineTest.activeInlineRunsInitialBranchesSequentiallyOnTheCallingThread` records the
-calling thread; diagnostics contain no `parallel.wall` for `ACTIVE_INLINE`. Counters from the fresh full
-run match TASK-007 exactly:
+`Task008Equivalence` mirrors the accepted TASK-007 comparison and reports the first differing
+topology/key/field with expected and actual values; `Task008EquivalenceTest` covers candidate,
+field, multiplicity and counter differences. `ACTIVE_INLINE` still runs `sea.roots` and
+`dropOff.atDestination` sequentially on the request thread and then uses the same early Rail
+selection and Merge; `Task008ActiveInlineTest` (4 tests) records the calling thread and the absence
+of `parallel.wall` in diagnostics. The accepted counters reproduce exactly:
 
-| Topology/mode | Roots examined/passed | Continuations examined/passed | Operations examined/passed | Merge attempts/rejections/candidates |
+| Topology/mode | Roots exam/passed | Continuations exam/passed | Operations exam/passed | Merge att/rej/cand |
 | --- | --- | --- | --- | --- |
 | Sea → Rail `ACTIVE` and `ACTIVE_INLINE` | 11915/122 | 700806/139 | 266601/3355 | 139/0/139 |
 | Sea → Rail `SEQUENTIAL` | 11915/122 | 730716/139 | 301000/2297 | 139/0/139 |
 
-The joint run keeps the accepted split: 10 direct 952, 2 end-to-end 519, 139 Sea → Rail, 121 SOC
-Sea → Rail, 58 Sea → Road = 330. Four concurrent requests use a new `SearchCounters` per request
-and the verifier observed four distinct worker IDs with overlapping request intervals in every
-4-concurrency run.
-
 ### AC-002 — three comparable runs and the required sample — PASSED
 
-The full profile performed 36 final runs: 2 scenarios × 3 modes × 2 concurrency levels × 3
-independent JVMs. Each final run has a unique PID, the required `-XX:+UseG1GC -Xms1g -Xmx1g`
-arguments, 15 s warmup, equal windows within its scenario/concurrency, and rotated mode order
-(orders 0, 1, 2 across repeats). All 36 final runs are included, with 106,379 completed samples in
-total; the smallest final run has 1,671 samples, above the required 1,000. The final series records
-90 over-window requests, 0 request errors and 0 counter mismatches in every measured run.
+The full profile produced 36 final runs: 2 scenarios × 3 modes × 2 concurrency levels × 3 independent
+JVMs. In addition, the nine primary 30 s `joint-c1` runs were preserved, and six diagnostic
+processes ran separately: 51 distinct PIDs in total, sequential start/finish times, one measured JVM
+at a time. Each final run records the required `-XX:+UseG1GC -Xms1g -Xmx1g`, 15 s warmup, the
+group's common window, rotated mode order (orders 0/1/2 across repeats) and worker IDs. The final 36
+runs contain 95,305 completed samples; the smallest has 1,467 (above 1,000); 0 request errors, 0
+counter/result mismatches, and 90 over-window requests (1 per c1 run, 4 per c4 run).
 
-`joint-c1` needed the approved extension: its 30 s primary series produced fewer than 1,000
-completed requests in eight of nine runs, so all three modes were rerun with one equal 60 s window.
-The primary series is kept under `attempts/w30000`; the final series under `attempts/w60000`.
+The approved extension was used once. At 30 s all nine `joint-c1` runs fell below 1,000 samples, so
+all three modes were rerun with an equal 60 s window; the primary series is kept separately.
 
-| Primary joint-c1 run (30 s) | Completed | Included in primary comparison |
-| --- | ---: | --- |
-| ACTIVE r1 / r2 / r3 | 892 / 944 / 973 | no / no / no |
-| ACTIVE_INLINE r1 / r2 / r3 | 930 / 958 / 978 | no / no / no |
-| SEQUENTIAL r1 / r2 / r3 | 988 / 994 / 1004 | no / no / yes |
+| Primary `joint-c1` 30 s | r1 | r2 | r3 | Final 60 s | r1 | r2 | r3 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| `ACTIVE` | 876 | 863 | 882 | `ACTIVE` | 1792 | 1737 | 1541 |
+| `ACTIVE_INLINE` | 901 | 864 | 871 | `ACTIVE_INLINE` | 1781 | 1730 | 1601 |
+| `SEQUENTIAL` | 927 | 899 | 894 | `SEQUENTIAL` | 1812 | 1807 | 1762 |
 
-No other configuration was extended. The verifier checked each final run's two or four worker IDs,
-their observed overlap, window equality and separate PIDs.
+No other configuration was extended. Window readiness is measured: the first request of each final
+run started 12,201–64,688 ns after the common start (worker spread 0–90,687 ns), so the previous
+1.50–4.72 ms of dead time is gone from the throughput denominator.
 
 ### AC-003 — reproducible latency, throughput, load and memory — PASSED
 
-The summary stores the median and range of the three independent runs. Values below are `median
-[min..max]`, latency in ms, throughput in requests/s, completed samples in requests.
+The independent verifier recomputed every percentile with the nearest-rank rule, throughput as
+`completed / windowSeconds`, and all sample intervals from the raw journals. It reported 291,133
+checks and 0 problems for the full archive (2,593 checks for smoke). The summary stores the median
+and range of the three independent runs; values are `median [min..max]`, latency in ms, throughput
+in req/s, completions in requests.
 
-| Configuration | Mode | p50 | p99 | Throughput | Completed |
-| --- | --- | ---: | ---: | ---: | ---: |
-| sea-rail-c1 | ACTIVE | 16.30 [14.91..16.74] | 20.01 [16.76..23.82] | 59.20 [58.57..66.47] | 1776 [1757..1994] |
-| sea-rail-c1 | ACTIVE_INLINE | 16.30 [15.18..17.38] | 19.10 [16.39..32.50] | 61.30 [55.70..65.47] | 1839 [1671..1964] |
-| sea-rail-c1 | SEQUENTIAL | 13.73 [13.56..14.58] | 15.91 [14.61..17.42] | 70.90 [67.93..73.33] | 2127 [2038..2200] |
-| sea-rail-c4 | ACTIVE | 22.06 [21.52..22.56] | 37.32 [34.67..37.72] | 174.43 [166.10..174.93] | 5233 [4983..5248] |
-| sea-rail-c4 | ACTIVE_INLINE | 22.84 [20.95..23.98] | 25.48 [23.47..26.26] | 175.80 [167.13..187.80] | 5274 [5014..5634] |
-| sea-rail-c4 | SEQUENTIAL | 18.68 [18.40..19.73] | 21.31 [20.81..21.89] | 211.47 [201.13..214.77] | 6344 [6034..6443] |
-| joint-c1 | ACTIVE | 31.66 [30.97..31.98] | 35.66 [33.22..37.49] | 31.42 [30.92..32.12] | 1885 [1855..1927] |
-| joint-c1 | ACTIVE_INLINE | 31.24 [30.66..32.69] | 33.48 [32.77..38.19] | 31.88 [30.35..32.48] | 1913 [1821..1949] |
-| joint-c1 | SEQUENTIAL | 29.93 [29.81..30.23] | 32.57 [32.21..35.02] | 33.03 [32.97..33.42] | 1982 [1978..2005] |
-| joint-c4 | ACTIVE | 50.11 [48.85..52.06] | 77.56 [75.72..83.04] | 77.53 [72.17..79.53] | 2326 [2165..2386] |
-| joint-c4 | ACTIVE_INLINE | 46.02 [45.75..51.79] | 75.68 [54.39..96.98] | 83.87 [71.50..85.93] | 2516 [2145..2578] |
-| joint-c4 | SEQUENTIAL | 48.81 [42.75..49.82] | 78.89 [54.63..85.56] | 78.03 [76.60..91.20] | 2341 [2298..2736] |
-
-The independent verifier recomputed every percentile with the nearest-rank rule and throughput
-from `completed / windowSeconds` using only samples whose status is `COMPLETED` and whose offsets
-lie inside the common window. It reported 462,273 checks and 0 problems; it also reconciled the
-summary medians/ranges and the overlap flags against the raw journals.
-
-Load and memory were measured before the warmup, outside the latency/throughput window:
-
-| Scenario/conc. | Mode | Load, s (median [range]) | Rows | Heap delta, MB | Load GC count/time | Measurement GC count/time |
+| Group | Mode | p50 | p95 | p99 | req/s | Completed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| sea-rail-c1 | all three | 2.711–2.797 [2.685..3.072] | 489,605 | 156.3 [156.2..156.4] | 11 / 241–246 ms | 1 [1..2] / 4 [4..8] ms |
-| sea-rail-c4 | all three | 2.820–2.865 [2.756..2.925] | 489,605 | 156.3 [156.3..156.4] | 11 / 234–240 ms | 4 [3..4] / 16 [12..17] ms |
-| joint-c1 | all three | 2.712–2.767 [2.685..2.806] | 489,605 | 156.3 [156.2..156.4] | 11 / 238–241 ms | 10–11 / 40–43 ms |
-| joint-c4 | all three | 3.038–3.137 [2.733..3.271] | 489,605 | 156.3 [156.3..156.3] | 11 / 245–263 ms | 12–14 / 45–47 ms |
+| sea-rail-c1 | ACTIVE | 18.33 [18.00..20.20] | 19.83 [19.00..21.91] | 20.81 [19.85..24.65] | 54.33 [48.90..55.47] | 1630 [1467..1664] |
+| sea-rail-c1 | ACTIVE_INLINE | 18.58 [18.12..19.12] | 21.24 [18.98..22.16] | 25.91 [19.58..28.23] | 52.73 [51.00..55.20] | 1582 [1530..1656] |
+| sea-rail-c1 | SEQUENTIAL | 17.44 [15.97..19.66] | 18.43 [16.68..23.18] | 19.12 [17.11..32.45] | 57.30 [49.37..62.60] | 1719 [1481..1878] |
+| sea-rail-c4 | ACTIVE | 22.69 [22.20..24.40] | 35.79 [33.05..37.75] | 37.73 [37.52..39.66] | 167.40 [154.43..169.10] | 5022 [4633..5073] |
+| sea-rail-c4 | ACTIVE_INLINE | 23.97 [22.80..24.64] | 25.31 [24.18..25.59] | 26.50 [25.14..27.95] | 165.63 [162.77..174.13] | 4969 [4883..5224] |
+| sea-rail-c4 | SEQUENTIAL | 22.38 [21.81..22.48] | 23.39 [22.83..23.54] | 24.10 [23.53..24.22] | 178.13 [177.37..182.87] | 5344 [5321..5486] |
+| joint-c1 | ACTIVE | 34.41 [33.39..36.77] | 35.33 [34.20..50.02] | 36.63 [35.30..70.08] | 28.95 [25.68..29.87] | 1737 [1541..1792] |
+| joint-c1 | ACTIVE_INLINE | 34.45 [33.61..36.76] | 35.61 [34.35..41.44] | 40.55 [35.75..48.52] | 28.83 [26.68..29.68] | 1730 [1601..1781] |
+| joint-c1 | SEQUENTIAL | 33.08 [33.00..33.95] | 33.96 [33.80..34.77] | 35.32 [34.86..36.10] | 30.12 [29.37..30.20] | 1807 [1762..1812] |
+| joint-c4 | ACTIVE | 55.09 [53.15..57.37] | 81.65 [68.97..86.32] | 89.34 [85.23..95.19] | 69.63 [65.17..70.90] | 2089 [1955..2127] |
+| joint-c4 | ACTIVE_INLINE | 53.62 [53.29..55.79] | 88.33 [63.16..88.76] | 96.31 [89.03..97.76] | 70.10 [66.67..73.17] | 2103 [2000..2195] |
+| joint-c4 | SEQUENTIAL | 51.11 [50.86..54.15] | 59.30 [53.81..86.50] | 82.73 [59.45..103.08] | 76.80 [68.50..78.40] | 2304 [2055..2352] |
 
-A representative fresh run (`sea-rail-ACTIVE-c1-r1`) recorded: load 2.711 s; heap used before the
-load 2,673,944 bytes after the GC request, 158,955,384 bytes after the load, delta 156,281,440
-bytes; 11 load collections / 234 ms; 1 measurement collection / 4 ms. The heap procedure is
-`MemoryMXBean.gc()` followed by a 50 ms pause, with both before/after used values recorded. The
-load GC count reflects the two explicit GC requests made for the heap snapshots; measurement GC
-counters are the bean delta over the measured window. Row counts are 43,623 direct + 39,900 end-to-end + 4,206
-car + 191,270 sea + 16,779 rail + 22,784 drop-off + 60,327 SOC sea + 110,716 rent = 489,605.
+Load and memory are measured before warmup, outside the latency/throughput window. The load interval
+covers the eight CSV reads and all working structures used by the ready snapshot; reference hash
+verification is timed separately.
 
-Input SHA-256 values are in `environment.json` (11 entries), and `sha256.txt` in each profile
-indexes every generated file. Raw per-request offsets, statuses and the full summary are in the
-archive below.
+| Group | Mode | Load ms | Heap delta MB | Load GC (count / ms) | Measurement GC (count / ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| sea-rail-c1 | ACTIVE | 2654.9 [2589.7..2713.8] | 157.6 [157.6..157.8] | 9 / 154 [154..168] | 1 / 2 [1..2] |
+| sea-rail-c1 | ACTIVE_INLINE | 2667.9 [2600.9..2686.5] | 157.6 [157.6..157.6] | 9 / 159 [154..164] | 1 / 1 [1..1] |
+| sea-rail-c1 | SEQUENTIAL | 2663.2 [2570.7..2752.4] | 157.6 [157.6..157.7] | 9 / 158 [151..168] | 1 / 1 [1..1] |
+| sea-rail-c4 | ACTIVE | 2600.3 [2598.0..2687.1] | 157.6 [157.6..157.6] | 9 / 156 [152..161] | 4 / 4 [3..5] |
+| sea-rail-c4 | ACTIVE_INLINE | 2671.7 [2666.5..2683.6] | 157.6 [157.6..157.7] | 9 / 149 [148..152] | 4 / 4 [4..5] |
+| sea-rail-c4 | SEQUENTIAL | 2687.6 [2667.9..2708.7] | 157.6 [157.6..157.7] | 9 / 154 [154..156] | 3 / 3 [3..4] |
+| joint-c1 | ACTIVE | 2489.7 [2484.5..2543.9] | 157.6 [157.5..157.7] | 9 / 149 [149..150] | 9 / 10 [9..12] |
+| joint-c1 | ACTIVE_INLINE | 2483.7 [2473.3..2696.4] | 157.6 [157.6..157.7] | 9 / 148 [147..155] | 9 / 11 [10..12] |
+| joint-c1 | SEQUENTIAL | 2474.8 [2461.9..2501.4] | 157.7 [157.7..157.7] | 9 / 157 [148..162] | 10 / 12 [11..12] |
+| joint-c4 | ACTIVE | 2850.9 [2783.7..2861.8] | 157.7 [157.6..157.7] | 9 / 164 [161..166] | 11 / 15 [15..16] |
+| joint-c4 | ACTIVE_INLINE | 2908.7 [2901.9..3068.4] | 157.6 [157.6..157.6] | 9 / 164 [158..177] | 11 / 15 [15..15] |
+| joint-c4 | SEQUENTIAL | 2834.7 [2823.2..3000.0] | 157.7 [157.6..157.7] | 9 / 161 [158..179] | 12 / 17 [15..18] |
+
+A representative journal (`sea-rail-ACTIVE-c1-r1`) records: load 2,713.8 ms; heap used 5,896,808
+bytes after the pre-load GC and 163,533,832 bytes after the post-load GC, delta 157,637,024 bytes;
+9 load collections / 168 ms; 1 measurement collection / 2 ms; reference verification 66.2 ms. The
+heap procedure is `MemoryMXBean.gc()` followed by a 50 ms pause for both snapshots; load and
+measurement GC scopes are disjoint. Rows are 43,623 direct + 39,900 end-to-end + 4,206 car +
+191,270 sea + 16,779 rail + 22,784 drop-off + 60,327 SOC sea + 110,716 rent = 489,605.
+
+Input SHA-256 values (8 CSVs + saved request/tree/JSON) are in `environment.json`; each profile's
+`sha256.txt` indexes every generated file (104 files full, 14 smoke). No OS page cache was cleared
+(agreed in the plan); load is comparable within this machine, not as a cold-cache figure.
 
 ### AC-004 — counters and stage diagnostics explain the difference — PASSED
 
-The accepted TASK-007 counters reproduce exactly: 139 Sea → Rail candidates; composite Merge sums
-hold for 215,214 / 995,214 / 215,1222; 952 and 519 have zero Merge attempts/rejections. `ACTIVE`
-and `ACTIVE_INLINE` counters are identical in all scenarios; `SEQUENTIAL` differs only by the
-accepted local examination and operation counts (730,716 continuations, 301,000 operations).
+All 45 measured journals reproduce the accepted TASK-007 counters. `ACTIVE` and `ACTIVE_INLINE` are
+identical in both scenarios; `SEQUENTIAL` differs only by the accepted local examination/operation
+counts. The joint split is 10 direct 952 + 2 end-to-end 519 + 139 Sea → Rail + 121 SOC Sea → Rail +
+58 Sea → Road = 330; 952/519 have zero Merge work, and composite Merge attempts equal
+candidates + rejections (139 = 139 + 0, 121 = 121 + 0, 59 = 58 + 1).
 
-The separate diagnostic process ran 3 iterations for each scenario/mode with the timers enabled.
-Median total per request (ms; nested stages may overlap and must not be summed):
+The separate diagnostic run executed 3 iterations for each scenario/mode, in its own processes,
+after the matrix. Median stage times in ms (nested stages may overlap; do not sum):
 
-| Scenario | Mode | Sea | Drop Off | Parallel wall | Rail | Merge | 952 | 519 | SOC | Road | Rent direction | Rent matching |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| sea-rail | ACTIVE | 2.02 | 0.20 | 2.26 | 30.86 | 45.69 | 0 | 0 | 0 | 0 | 0 | 0 |
-| sea-rail | ACTIVE_INLINE | 1.22 | 0.15 | 0 | 16.77 | 26.66 | 0 | 0 | 0 | 0 | 0 | 0 |
-| sea-rail | SEQUENTIAL | 1.61 | 0.21 | 0 | 17.69 | 24.87 | 0 | 0 | 0 | 0 | 0 | 0 |
-| joint | ACTIVE | 1.45 | 0.23 | 1.70 | 21.70 | 30.14 | 0.34 | 0.21 | 12.47 | 17.48 | 0.09 | 0.60 |
-| joint | ACTIVE_INLINE | 1.40 | 0.13 | 0 | 17.92 | 25.44 | 0.26 | 0.18 | 13.36 | 21.18 | 0.08 | 0.60 |
-| joint | SEQUENTIAL | 1.21 | 0.14 | 0 | 17.70 | 24.11 | 0.27 | 0.41 | 15.40 | 14.03 | 0.14 | 0.80 |
+| Scenario | Mode | Sea | Drop Off | Rail | Merge | Parallel wall | 952 | 519 | SOC | Road |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sea-rail | ACTIVE | 1.35 | 0.10 | 16.10 | 20.76 | 1.56 | — | — | — | — |
+| sea-rail | ACTIVE_INLINE | 1.20 | 0.08 | 15.92 | 20.03 | — | — | — | — | — |
+| sea-rail | SEQUENTIAL | 1.13 | 0.09 | 15.15 | 16.82 | — | — | — | — | — |
+| joint | ACTIVE | 1.31 | 0.10 | 19.12 | 23.92 | 1.48 | 0.21 | 0.16 | 10.92 | 10.75 |
+| joint | ACTIVE_INLINE | 1.29 | 0.11 | 17.53 | 22.01 | — | 0.22 | 0.11 | 9.82 | 9.66 |
+| joint | SEQUENTIAL | 1.29 | 0.12 | 16.24 | 18.44 | — | 0.30 | 0.14 | 9.83 | 10.06 |
 
-The measured comparison shows where the ranges overlap (unstable on this sample) and where they do
-not:
+The corrected comparison view follows. Each cell is `left median; right median; range overlap`.
+Only the p95/p99 ranges of `ACTIVE` vs `ACTIVE_INLINE` at `sea-rail-c4`, and the p50/p95/p99/
+throughput ranges of `ACTIVE_INLINE` vs `SEQUENTIAL` at `sea-rail-c4`, do not overlap. Both
+`joint-c1` comparison pairs overlap on every metric (8 of 8 metric pairs), so no direction is
+claimed there.
 
-| Comparison | p50 finding | p99 finding | Throughput finding |
-| --- | --- | --- | --- |
-| ACTIVE vs ACTIVE_INLINE, sea-rail-c1 | equal at 16.30 ms, ranges overlap | 20.01 vs 19.10 ms, overlap | 59.20 vs 61.30 req/s, overlap |
-| ACTIVE vs ACTIVE_INLINE, sea-rail-c4 | 22.06 vs 22.84 ms, overlap | 37.32 vs 25.48 ms, no overlap | 174.43 vs 175.80 req/s, overlap |
-| ACTIVE_INLINE vs SEQUENTIAL, sea-rail-c1 | 16.30 vs 13.73 ms, no overlap | 19.10 vs 15.91 ms, overlap | 61.30 vs 70.90 req/s, no overlap |
-| ACTIVE_INLINE vs SEQUENTIAL, sea-rail-c4 | 22.84 vs 18.68 ms, no overlap | 25.48 vs 21.31 ms, no overlap | 175.80 vs 211.47 req/s, no overlap |
-| ACTIVE vs ACTIVE_INLINE, joint-c4 | 50.11 vs 46.02 ms, overlap | 77.56 vs 75.68 ms, overlap | 77.53 vs 83.87 req/s, overlap |
-| ACTIVE_INLINE vs SEQUENTIAL, joint-c4 | 46.02 vs 48.81 ms, overlap | 75.68 vs 78.89 ms, overlap | 83.87 vs 78.03 req/s, overlap |
+| Group | Comparison | p50 | p95 | p99 | req/s |
+| --- | --- | --- | --- | --- | --- |
+| sea-rail-c1 | ACTIVE → ACTIVE_INLINE | 18.33; 18.58; yes | 19.83; 21.24; yes | 20.81; 25.91; yes | 54.33; 52.73; yes |
+| sea-rail-c1 | ACTIVE_INLINE → SEQUENTIAL | 18.58; 17.44; yes | 21.24; 18.43; yes | 25.91; 19.12; yes | 52.73; 57.30; yes |
+| sea-rail-c4 | ACTIVE → ACTIVE_INLINE | 22.69; 23.97; yes | 35.79; 25.31; no | 37.73; 26.50; no | 167.40; 165.63; yes |
+| sea-rail-c4 | ACTIVE_INLINE → SEQUENTIAL | 23.97; 22.38; no | 25.31; 23.39; no | 26.50; 24.10; no | 165.63; 178.13; no |
+| joint-c1 | ACTIVE → ACTIVE_INLINE | 34.41; 34.45; yes | 35.33; 35.61; yes | 36.63; 40.55; yes | 28.95; 28.83; yes |
+| joint-c1 | ACTIVE_INLINE → SEQUENTIAL | 34.45; 33.08; yes | 35.61; 33.96; yes | 40.55; 35.32; yes | 28.83; 30.12; yes |
+| joint-c4 | ACTIVE → ACTIVE_INLINE | 55.09; 53.62; yes | 81.65; 88.33; yes | 89.34; 96.31; yes | 69.63; 70.10; yes |
+| joint-c4 | ACTIVE_INLINE → SEQUENTIAL | 53.62; 51.11; yes | 88.33; 59.30; yes | 96.31; 82.73; yes | 70.10; 76.80; yes |
 
-All four `joint-c1` comparisons overlap, so no direction is claimed there. The counters plus the
-stage table show the expected structural story: `ACTIVE` starts two branches and records the
-parallel wall; `ACTIVE_INLINE` removes the parallel segment but keeps the same Merge work;
-`SEQUENTIAL` examines more Rail continuations and operations for the accepted strategy. No
-threshold was defined, so the report makes no speed-up claim.
+The `sea-rail-c4` divergence is consistent with CPU oversubscription: `ACTIVE` runs two virtual-thread
+branches per worker (eight concurrent branches on eight visible CPUs), while `ACTIVE_INLINE` runs
+one stream per worker; its p95/p99 tail is lower although throughput ranges overlap. This is an
+observation on this sample, not a proven cause. No speed-up threshold was defined, so the report
+makes no speed-up claim.
 
 ### AC-005 — build, previous tests and offline benchmark reproducible — PASSED
 
-The exact commands and exit codes are in section 2. The full test suite had 28 suites / 209 tests
-(194 accepted tests + 15 TASK-008 tests), all green in JUnit XML; the focused TASK-007 run had 26
-tests and the focused TASK-008 run had 15. `build.gradle` changes only add the task; existing
-dependencies and tasks are untouched. The benchmark output stayed outside tracked files. The
-`git diff --name-status a2a53d5` shows `build.gradle`, `status.json`, `SearchStrategy`,
-`SearchOrchestrator`, `JointSearchOrchestrator` and `SocSearchOrchestrator`; the remaining
-candidate files are new and are listed in section 1. `git diff --check` returned 0.
+The exact commands and exit codes are in section 2. The full suite has 30 suites / 225 tests: all 194
+accepted tests are preserved, plus 31 TASK-008 tests in six suites (BenchmarkTest 15,
+EquivalenceTest 5, ActiveInlineTest 4, EnvironmentTest 3, DiagnosticsTest 3, BenchmarkOutputTest 1).
+The focused TASK-007 run has 26 tests; the focused TASK-008 run has 31. JUnit XML reports 0 failures,
+0 errors and 0 skipped. `build.gradle` changes are unchanged from the reviewed candidate and only
+register the task; dependencies and existing tasks are untouched.
 
-The smoke profile launched 6 separate JVMs (2 scenarios × 3 modes, concurrency 1) and verified
-process launch, equivalence and journal/summary format. It is not a performance proof: its warmup
-is 0.5 s and its window is 1 s; observed smoke completions were 43/59/69 for sea-rail and 28/29/31
-for joint, with 0 errors.
+The smoke profile launched six separate JVMs (2 scenarios × 3 modes, concurrency 1) with 1 s warmup /
+2 s window / minimum 20 samples: 50–125 completions per run, 0 request errors, all included,
+`problems=[]`. It verifies process launch, equivalence, summary admission and output format only.
+The full profile launched 45 measured JVMs plus 6 diagnostic JVMs (51 distinct PIDs), produced the 36
+final runs above and the SHA-256-indexed archive below. The working tree contains only allowed paths:
+the benchmark test files, this report and the workflow-managed `status.json`; `git diff --check` is
+clean, and the obsolete `specs/TASK-008/change-request.md` is untouched.
 
-## 4. Deviations / CR / blockers
+## 5. Deviations / CR / blockers
 
 No change request is required: the approved specification, acceptance criteria, public contracts,
-dependencies and protected tests/resources were not changed. `ACTIVE_INLINE` is an internal
-control mode; the standard entry remains `ACTIVE`.
+dependencies, protected tests/resources and designated reference files were not changed.
+`ACTIVE_INLINE` remains an internal control; the standard entry remains `ACTIVE`. There are no
+blockers.
 
 Limitations recorded for the reviewer:
 
-- The OS page cache was not cleared, as agreed in the plan. Each process verifies/reads its own
-  files; later processes can benefit from a warm cache. Load timings are 2.68–3.27 s across the
-  full matrix, but comparisons between machines must not treat them as cold-cache measurements.
-- Measurements are from one shared Linux machine (Ubuntu 26.04.1, kernel 7.0.0-48-generic,
-  x86_64, Core i5-1135G7, 8 visible CPUs, 38 GiB RAM, no cgroup CPU/memory limit file). CPU
-  frequency scaling, background OS work and JIT/GC variability remain. Single-JVM G1 with fixed
-  1 GiB heap was used; the machine was not otherwise isolated.
-- One extension was necessary (`joint-c1` to 60 s). Both the primary 30 s series and the final
-  60 s series are preserved in the archive; all three modes of that group use the same 60 s window.
-- The benchmark's own summary aggregation was corrected during self-review (fractional throughput,
-  nested load duration). The first full run was discarded; the final archive is from the corrected
-  code. This affects reporting only; the measurement protocol and raw layout did not change.
-- The obsolete `specs/TASK-008/change-request.md` remains untouched.
-- `specs/TASK-008/status.json` is modified only by the workflow approval step and was not hand
-  edited.
+- The full series was measured on the uncommitted rework tree, because Implementer must not commit.
+  Its identity is HEAD `dfca4e7`, dirty=true, tracked diff hash `4cadbd54…` and the 37-file source
+  tree hash `a7fdc5b9…`; every measured journal records the same values. Submission will register
+  these same bytes, so the tree hash remains the exact identity even though HEAD then changes.
+- The OS page cache was not cleared, as agreed. The first process of each group reads local files;
+  later processes can benefit from a warm cache. Load values are not cold-cache figures.
+- Measurements are from one shared desktop Linux machine (Ubuntu 26.04.1, kernel 7.0.0-48-generic,
+  x86_64, i5-1135G7, 8 visible CPUs, 38.85 GiB RAM). The cgroup exposes no CPU or memory cap
+  (`cpu.max=max`, `memory.max=max`), so the machine was not otherwise isolated: CPU frequency
+  scaling, background OS work and JIT/GC variability remain. G1 with fixed 1 GiB heap was used.
+- One extension was required (`joint-c1` to 60 s). Both the primary 30 s and final 60 s series are
+  preserved; all three modes of that group use the same 60 s window, and only the final series feeds
+  the summary.
+- The benchmark harness and its tests changed in this rework; no search implementation changed.
+- `specs/TASK-008/status.json` is modified only by the workflow and was not hand-edited.
 
 Archive and raw data (outside tracked files):
 
-- Output root: `/tmp/sba-task008-fixed.l9cIlR` (contains `smoke/`, `full/`, `full.log`, `verify.py`)
-- Archive: `/tmp/sba-task008-evidence.tar.gz`
-- Archive size: 4.6 MB
-- Archive SHA-256: `1900f96f8a682755f521837f635789a00664168de3792b852d7ca55822c24937`
-- Raw journals: `full/attempts/w*/**/run.json` (45 measured runs: 36 under `w30000`, including
-  the 9 primary `joint-c1` runs, plus 9 final `joint-c1` runs under `w60000`),
-  `full/diagnostics/**/run.json` (6 diagnostic runs), `full/summary.json`,
-  `full/environment.json`, `full/sha256.txt`
-- Smoke journals: `smoke/attempts/w1000/**/run.json`, `smoke/summary.json`,
-  `smoke/environment.json`, `smoke/sha256.txt`
-- `verify.py`: the independent checker used for the 462,273 full and 1,410 smoke checks; it reads
-  only the saved JSON journals and summary, with no repository imports.
+- Output root: `/tmp/sba-task008.2NIdMp` (`smoke/`, `full/`, `commands/`, `verify_task008.py`,
+  `report_data.py`)
+- Archive: `/tmp/sba-task008.2NIdMp/sba-task008-evidence.tar.gz`
+- Size: 4,548,547 bytes (4.5 MB)
+- SHA-256: `96a3d75ea001f82180b8baa8ce4789a631ba09d26138454f453b0e2a2ae88944`
+- `full/summary.json` SHA-256: `63bf5555e5ead7ad5f9ad34886599b8145471116fa536b2a8e6af6fc961d17c6`
+- `full/environment.json` SHA-256: `544df6ee44a73c1bc90001adaedb9ad52cb7ec81f49b800f261ca090c91e62ca`
+- `smoke/summary.json` SHA-256: `62c6f0130a19ca21592b692f8b5a25c93ef82159b1468a2fd2ffd52e19c24598`
+- Journals: `full/attempts/w*/**/run.json` (45 measured), `full/diagnostics/**/run.json` (6),
+  `smoke/attempts/w2000/**/run.json` (6), plus each profile's `sha256.txt`
+- `verify_task008.py` is the independent checker used for the 291,133 full and 2,593 smoke checks; it
+  reads only saved JSON journals, recomputes hashes from the working tree and imports no project
+  class.
 
-## 5. Outcome
+## 6. Outcome
 
-**COMPLETED.** All five acceptance criteria are passed with: 45 full measured journals and 6
-diagnostic journals; 36 final runs with three independent JVMs per configuration and at least 1,671
-samples per final run; a verified nearest-rank/throughput reconciliation with 462,273 checks and 0
-problems; reproducible accepted counters and stage diagnostics; 209 green tests (194 accepted + 15
-TASK-008); successful smoke and full offline runs; and a SHA-256-addressed archive. No change
-request and no blocker remain.
+**COMPLETED.** All six review findings are fixed and all five acceptance criteria pass on the fresh
+evidence: 36 final runs (three independent JVMs per configuration) with 95,305 completions, minimum
+1,467 samples, 0 request errors and 90 over-window requests; 45 measured + 6 diagnostic processes
+with 51 unique PIDs; the 30 s `joint-c1` primary series preserved and the equal 60 s rerun complete;
+73 equivalence checks per process covering both concurrency levels for every mode with 0 violations;
+load measured after all working structures are built (157.5–157.8 MB heap delta, 489,605 rows,
+reference verification timed separately); window starts within 0.065 ms of the common release with
+GC boundaries at the deadlines; revision and limits recorded and independently verified; 225 green
+tests (194 accepted + 31 TASK-008); clean `git diff --check`; and a SHA-256-addressed archive. No
+change request is required.

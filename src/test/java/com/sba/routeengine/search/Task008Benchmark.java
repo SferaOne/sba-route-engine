@@ -35,8 +35,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -98,11 +100,16 @@ public final class Task008Benchmark {
                 attempt.put("runs", results);
                 attempts.add(attempt);
 
-                boolean enough = results.stream().allMatch(result ->
-                        Boolean.TRUE.equals(result.get("included"))
-                                && number(result, "completed") >= profile.minSamples());
-                if (!"full".equals(profile.name()) || enough
-                        || windowMillis >= 240_000) {
+                boolean allIncluded = results.stream().allMatch(result ->
+                        Boolean.TRUE.equals(result.get("included")));
+                List<String> hardProblems = new ArrayList<>();
+                boolean sampleShortfall = sampleShortfall(profile, results, hardProblems);
+                if (!"full".equals(profile.name()) || allIncluded || !sampleShortfall
+                        || !hardProblems.isEmpty() || windowMillis >= 240_000) {
+                    if (!hardProblems.isEmpty()) {
+                        System.out.println("TASK-008 " + group.getKey()
+                                + " is not retryable: " + hardProblems);
+                    }
                     break;
                 }
                 windowMillis = profile.nextWindowMillis(windowMillis);
@@ -120,14 +127,55 @@ public final class Task008Benchmark {
                 }
             }
         }
-        writeSummary(output, profile, attempts, diagnostics);
+        List<String> problems = writeSummary(output, profile, attempts, diagnostics);
         writeHashes(output);
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("TASK-008 incomplete series: " + problems);
+        }
         System.out.println("TASK-008 benchmark finished: " + output.resolve("summary.json"));
     }
 
     private static RunSpec withWindow(RunSpec spec, int windowMillis) {
         return new RunSpec(spec.id(), spec.scenario(), spec.mode(), spec.concurrency(),
                 spec.repeat(), spec.order(), spec.warmupMillis(), windowMillis);
+    }
+
+    /**
+     * False and non-empty when a series cannot be admitted even after a longer window; true only
+     * for a pure sample-volume shortfall, which is the single retryable condition.
+     */
+    static boolean sampleShortfall(Profile profile, List<Map<String, Object>> results,
+            List<String> hardProblems) {
+        boolean shortfall = false;
+        for (Map<String, Object> result : results) {
+            String id = String.valueOf(result.get("id"));
+            if (number(result, "exitCode") != 0) {
+                hardProblems.add(id + " exitCode=" + number(result, "exitCode"));
+                continue;
+            }
+            Map<String, Object> run = runMap(result);
+            if (run.isEmpty()) {
+                hardProblems.add(id + " missing run.json: " + result.get("error"));
+                continue;
+            }
+            boolean sampleOnly = false;
+            if (run.get("exclusionReasons") instanceof List<?> reasons) {
+                for (Object reason : reasons) {
+                    if (String.valueOf(reason).startsWith("sample below ")) {
+                        sampleOnly = true;
+                    } else {
+                        hardProblems.add(id + " " + reason);
+                    }
+                }
+            }
+            if (!Boolean.TRUE.equals(run.get("included")) && !sampleOnly) {
+                hardProblems.add(id + " is excluded without a sample-volume reason");
+            }
+            if (sampleOnly || number(run, "completed") < profile.minSamples()) {
+                shortfall = true;
+            }
+        }
+        return shortfall && hardProblems.isEmpty();
     }
 
     private static Map<String, Object> executeChild(RunSpec spec, Profile profile,
@@ -205,12 +253,31 @@ public final class Task008Benchmark {
             result.put("run", Map.of());
             result.put("included", false);
             result.put("completed", 0);
+            result.put("error", "missing run.json; child log: " + tail(log));
         }
         if (!finished) {
             result.put("included", false);
             result.put("timeout", true);
+            result.put("error", "child timed out after " + MAX_CHILD_MILLIS + " ms");
+        } else if (process.exitValue() != 0) {
+            result.put("included", false);
+            if (!result.containsKey("error")) {
+                Map<?, ?> run = (Map<?, ?>) result.get("run");
+                Object error = run.get("error");
+                result.put("error", error != null ? error : "exitCode=" + process.exitValue());
+            }
         }
         return result;
+    }
+
+    private static String tail(Path log) {
+        try {
+            List<String> lines = Files.readAllLines(log, StandardCharsets.UTF_8);
+            int from = Math.max(0, lines.size() - 20);
+            return String.join(" | ", lines.subList(from, lines.size()));
+        } catch (IOException e) {
+            return e.toString();
+        }
     }
 
     private static void single(Map<String, String> options) throws Exception {
@@ -240,6 +307,8 @@ public final class Task008Benchmark {
         run.put("jvmArgs", ManagementFactory.getRuntimeMXBean().getInputArguments());
         run.put("javaVersion", System.getProperty("java.version"));
         run.put("javaVendor", System.getProperty("java.vendor"));
+        run.put("revision", Task008Environment.revisionSummary());
+        run.put("limits", Task008Environment.limits());
         run.put("warmupMillis", warmupMillis);
         run.put("windowMillis", windowMillis);
 
@@ -267,26 +336,19 @@ public final class Task008Benchmark {
             int concurrency, int warmupMillis, int windowMillis, Profile profile)
             throws Exception {
         Map<String, Object> output = new LinkedHashMap<>();
-        GcSnapshot gcBeforeLoad = gc();
-        HeapSample heapBefore = heapSample();
-        long loadStart = System.nanoTime();
-        Snapshot snapshot = loadSnapshot();
-        long loadNanos = System.nanoTime() - loadStart;
-        HeapSample heapAfter = heapSample();
-        GcSnapshot gcAfterLoad = gc();
+        Prepared prepared = prepare();
+        output.put("load", prepared.loadReport());
 
-        output.put("load", loadReport(snapshot, loadNanos, heapBefore, heapAfter,
-                gcBeforeLoad, gcAfterLoad));
-        Guard guard = verifyEquivalence(snapshot);
+        Guard guard = verifyEquivalence(prepared.orchestrators());
         output.put("equivalence", guard.report());
+        output.put("counterMismatches", guard.counterViolations());
+        output.put("resultMismatches", guard.resultViolations());
         if (!guard.passed()) {
-            throw new IllegalStateException("Equivalence guard failed: " + guard.checks());
+            throw new IllegalStateException("Equivalence guard failed: " + guard.violations());
         }
 
-        Orchestrators orchestrators = new Orchestrators(snapshot);
-        Runner runner = runner(orchestrators, scenario, mode);
-        Map<String, Object> expectedCounters = guard.counters(scenario, mode);
-        long expectedCount = guard.candidateCount(scenario);
+        Orchestrators orchestrators = prepared.orchestrators();
+        MeasuredRunner runner = measuredRunner(orchestrators, scenario, mode);
 
         GcSnapshot warmupGcBefore = gc();
         long warmupStart = System.nanoTime();
@@ -294,10 +356,7 @@ public final class Task008Benchmark {
         long warmupNanos = System.nanoTime() - warmupStart;
         GcSnapshot warmupGcAfter = gc();
 
-        GcSnapshot measureGcBefore = gc();
-        Measurement measurement = measure(runner, concurrency, windowMillis,
-                expectedCounters, expectedCount);
-        GcSnapshot measureGcAfter = gc();
+        Measurement measurement = measure(runner, concurrency, windowMillis);
 
         output.put("warmup", Map.of(
                 "completed", warmupCompleted,
@@ -305,6 +364,7 @@ public final class Task008Benchmark {
                 "gcCount", warmupGcAfter.count() - warmupGcBefore.count(),
                 "gcTimeMillis", warmupGcAfter.timeMillis() - warmupGcBefore.timeMillis()));
         output.put("windowNanos", measurement.windowNanos());
+        output.put("window", windowReport(measurement));
         output.put("completed", measurement.accounting().completed());
         output.put("overWindow", measurement.accounting().overWindow());
         output.put("errors", measurement.accounting().errors());
@@ -313,11 +373,13 @@ public final class Task008Benchmark {
         output.put("p95Nanos", measurement.accounting().p95Nanos());
         output.put("p99Nanos", measurement.accounting().p99Nanos());
         output.put("latencyUnit", "nanoseconds");
-        output.put("measurementGcCount", measureGcAfter.count() - measureGcBefore.count());
+        output.put("measurementGc", gcReport(measurement.gcBefore(), measurement.gcAfter(),
+                measurement.gcBeforeOffsetNanos(), measurement.gcAfterOffsetNanos()));
+        output.put("measurementGcCount",
+                measurement.gcAfter().count() - measurement.gcBefore().count());
         output.put("measurementGcTimeMillis",
-                measureGcAfter.timeMillis() - measureGcBefore.timeMillis());
-        output.put("counters", expectedCounters);
-        output.put("counterMismatches", measurement.counterMismatches());
+                measurement.gcAfter().timeMillis() - measurement.gcBefore().timeMillis());
+        output.put("counters", guard.counters(scenario, mode));
         output.put("samples", measurement.samples().stream()
                 .map(Task008Benchmark::sampleMap).toList());
 
@@ -325,8 +387,11 @@ public final class Task008Benchmark {
         if (measurement.accounting().errors() > 0) {
             reasons.add("request errors");
         }
-        if (measurement.counterMismatches() > 0) {
+        if (guard.counterViolations() > 0) {
             reasons.add("counter mismatch");
+        }
+        if (guard.resultViolations() > 0) {
+            reasons.add("result mismatch");
         }
         if (measurement.accounting().completed() < profile.minSamples()) {
             reasons.add("sample below " + profile.minSamples());
@@ -339,18 +404,18 @@ public final class Task008Benchmark {
     private static Map<String, Object> diagnosticRun(Scenario scenario, Mode mode)
             throws Exception {
         Map<String, Object> output = new LinkedHashMap<>();
-        GcSnapshot gcBeforeLoad = gc();
-        HeapSample heapBefore = heapSample();
-        long loadStart = System.nanoTime();
-        Snapshot snapshot = loadSnapshot();
-        long loadNanos = System.nanoTime() - loadStart;
-        HeapSample heapAfter = heapSample();
-        GcSnapshot gcAfterLoad = gc();
-        output.put("load", loadReport(snapshot, loadNanos, heapBefore, heapAfter,
-                gcBeforeLoad, gcAfterLoad));
+        Prepared prepared = prepare();
+        output.put("load", prepared.loadReport());
 
-        Orchestrators orchestrators = new Orchestrators(snapshot);
-        Runner runner = runner(orchestrators, scenario, mode);
+        Guard guard = verifyEquivalence(prepared.orchestrators());
+        output.put("equivalence", guard.report());
+        output.put("counterMismatches", guard.counterViolations());
+        output.put("resultMismatches", guard.resultViolations());
+        if (!guard.passed()) {
+            throw new IllegalStateException("Equivalence guard failed: " + guard.violations());
+        }
+
+        Runner runner = runner(prepared.orchestrators(), scenario, mode);
         runner.run();
         List<Map<String, Object>> iterations = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
@@ -363,8 +428,8 @@ public final class Task008Benchmark {
             long elapsed = System.nanoTime() - start;
             Map<String, Object> iteration = new LinkedHashMap<>();
             iteration.put("elapsedNanos", elapsed);
-            iteration.put("candidateCount", outcome.result().size());
-            iteration.put("counters", outcome.counters());
+            iteration.put("candidateCount", outcome.candidates().size());
+            iteration.put("counters", counterReport(outcome.counters()));
             iteration.put("stages", stages(collector.snapshot()));
             iterations.add(iteration);
         }
@@ -373,6 +438,31 @@ public final class Task008Benchmark {
         output.put("included", true);
         output.put("exclusionReasons", List.of());
         return output;
+    }
+
+    private static Map<String, Object> windowReport(Measurement measurement) {
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("windowNanos", measurement.windowNanos());
+        report.put("firstRequestOffsetNanos", measurement.firstRequestOffsetNanos());
+        report.put("firstRequestOffsetsNanos", measurement.firstRequestOffsets());
+        report.put("startSpreadNanos", measurement.startSpreadNanos());
+        report.put("gcBeforeOffsetNanos", measurement.gcBeforeOffsetNanos());
+        report.put("gcAfterOffsetNanos", measurement.gcAfterOffsetNanos());
+        return report;
+    }
+
+    private static Map<String, Object> gcReport(GcSnapshot before, GcSnapshot after,
+            long beforeOffsetNanos, long afterOffsetNanos) {
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("count", after.count() - before.count());
+        report.put("timeMillis", after.timeMillis() - before.timeMillis());
+        report.put("beforeCount", before.count());
+        report.put("beforeTimeMillis", before.timeMillis());
+        report.put("afterCount", after.count());
+        report.put("afterTimeMillis", after.timeMillis());
+        report.put("beforeOffsetNanos", beforeOffsetNanos);
+        report.put("afterOffsetNanos", afterOffsetNanos);
+        return report;
     }
 
     private static Map<String, Object> stages(
@@ -387,7 +477,7 @@ public final class Task008Benchmark {
         return result;
     }
 
-    private static long warmup(Runner runner, int concurrency, int warmupMillis)
+    private static long warmup(MeasuredRunner runner, int concurrency, int warmupMillis)
             throws Exception {
         if (warmupMillis <= 0) {
             return 0;
@@ -419,14 +509,13 @@ public final class Task008Benchmark {
         return completed.get();
     }
 
-    private static Measurement measure(Runner runner, int concurrency, int windowMillis,
-            Map<String, Object> expectedCounters, long expectedCount) throws Exception {
+    private static Measurement measure(MeasuredRunner runner, int concurrency, int windowMillis)
+            throws Exception {
         long windowNanos = TimeUnit.MILLISECONDS.toNanos(windowMillis);
-        long windowStart = System.nanoTime();
         CountDownLatch ready = new CountDownLatch(concurrency);
         CountDownLatch start = new CountDownLatch(1);
+        AtomicLong windowStart = new AtomicLong();
         List<RequestSample> samples = java.util.Collections.synchronizedList(new ArrayList<>());
-        AtomicLong counterMismatches = new AtomicLong();
         AtomicReference<Throwable> failure = new AtomicReference<>();
         List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < concurrency; i++) {
@@ -435,42 +524,32 @@ public final class Task008Benchmark {
                 ready.countDown();
                 try {
                     start.await();
+                    long window = windowStart.get();
                     while (true) {
-                        long startOffset = System.nanoTime() - windowStart;
+                        long requestStart = System.nanoTime();
+                        long startOffset = requestStart - window;
                         if (startOffset >= windowNanos) {
                             break;
                         }
-                        long requestStart = System.nanoTime();
                         String error = null;
-                        RunOutcome outcome = null;
                         try {
-                            outcome = runner.run();
+                            runner.run();
                         } catch (Throwable requestFailure) {
                             error = requestFailure.toString();
                         }
                         long requestEnd = System.nanoTime();
-                        if (outcome != null) {
-                            if (!expectedCounters.equals(outcome.counters())) {
-                                counterMismatches.incrementAndGet();
-                                error = "counter mismatch";
-                            } else if (outcome.result().size() != expectedCount) {
-                                counterMismatches.incrementAndGet();
-                                error = "candidate count mismatch: expected " + expectedCount
-                                        + ", got " + outcome.result().size();
-                            }
-                        }
                         Status status;
                         if (error != null) {
                             status = Status.ERROR;
-                        } else if (requestEnd - windowStart > windowNanos) {
+                        } else if (requestEnd - window > windowNanos) {
                             status = Status.OVER_WINDOW;
                         } else {
                             status = Status.COMPLETED;
                         }
                         samples.add(new RequestSample(worker,
                                 Thread.currentThread().threadId(),
-                                requestStart - windowStart,
-                                requestEnd - windowStart,
+                                startOffset,
+                                requestEnd - window,
                                 requestEnd - requestStart, status, error));
                     }
                 } catch (Throwable threadFailure) {
@@ -480,7 +559,14 @@ public final class Task008Benchmark {
             threads.add(thread);
         }
         ready.await();
+        GcSnapshot gcBefore = gc();
+        long gcBeforeNanos = System.nanoTime();
+        long startNanos = System.nanoTime();
+        windowStart.set(startNanos);
         start.countDown();
+        parkUntil(startNanos + windowNanos);
+        long gcAfterNanos = System.nanoTime();
+        GcSnapshot gcAfter = gc();
         for (Thread thread : threads) {
             thread.join();
         }
@@ -490,7 +576,28 @@ public final class Task008Benchmark {
         List<RequestSample> ordered = new ArrayList<>(samples);
         ordered.sort(Comparator.comparingLong(RequestSample::startOffsetNanos));
         Accounting accounting = Task008BenchmarkModel.accounting(ordered, windowNanos);
-        return new Measurement(windowNanos, accounting, ordered, counterMismatches.get());
+        Map<Integer, Long> firstRequestOffsets = new LinkedHashMap<>();
+        for (RequestSample sample : ordered) {
+            firstRequestOffsets.putIfAbsent(sample.worker(), sample.startOffsetNanos());
+        }
+        long first = firstRequestOffsets.values().stream().mapToLong(Long::longValue).min()
+                .orElse(-1);
+        long last = firstRequestOffsets.values().stream().mapToLong(Long::longValue).max()
+                .orElse(-1);
+        return new Measurement(windowNanos, accounting, ordered, gcBefore, gcAfter,
+                gcBeforeNanos - startNanos, gcAfterNanos - startNanos,
+                firstRequestOffsets, first, last - first);
+    }
+
+    private static void parkUntil(long deadline) {
+        long remaining;
+        while ((remaining = deadline - System.nanoTime()) > 0) {
+            LockSupport.parkNanos(remaining);
+            if (Thread.currentThread().isInterrupted()) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Measurement window interrupted");
+            }
+        }
     }
 
     private static Runner runner(Orchestrators orchestrators, Scenario scenario, Mode mode) {
@@ -505,19 +612,37 @@ public final class Task008Benchmark {
                                     strategy);
                 }
                 return new RunOutcome(candidates,
-                        Map.of("215,214", counterMap(counters.snapshot())));
+                        Map.of(List.of(Rate.SEA, Rate.RAIL), counters.snapshot()),
+                        () -> candidates.stream().map(RouteCandidate::seaRail).toList());
             };
         }
         return () -> {
             SearchRun run = orchestrators.joint().run(orchestrators.request(),
                     orchestrators.parameters(), strategy);
-            return new RunOutcome(run.candidates(), counters(run));
+            return new RunOutcome(run.candidates(), run.counters(), run::candidates);
         };
     }
 
-    private static Map<String, Object> counters(SearchRun run) {
+    /**
+     * The measured path. Only the accepted search call runs inside the request interval; counter
+     * snapshots, result projections and report maps are built by the guard runner outside the
+     * window, so latency and throughput measure search work and nothing else.
+     */
+    private static MeasuredRunner measuredRunner(Orchestrators orchestrators, Scenario scenario,
+            Mode mode) {
+        SearchStrategy strategy = SearchStrategy.valueOf(mode.name());
+        if (scenario == Scenario.SEA_RAIL) {
+            return () -> orchestrators.seaRail().search(orchestrators.request(),
+                    orchestrators.parameters(), strategy);
+        }
+        return () -> orchestrators.joint().run(orchestrators.request(),
+                orchestrators.parameters(), strategy);
+    }
+
+    private static Map<String, Object> counterReport(
+            Map<List<Integer>, SearchCounters.Snapshot> counters) {
         Map<String, Object> result = new LinkedHashMap<>();
-        run.counters().forEach((topology, snapshot) ->
+        counters.forEach((topology, snapshot) ->
                 result.put(topology.stream().map(String::valueOf)
                         .collect(Collectors.joining(",")), counterMap(snapshot)));
         return result;
@@ -551,39 +676,69 @@ public final class Task008Benchmark {
         return value;
     }
 
-    private static Guard verifyEquivalence(Snapshot snapshot) throws Exception {
+    private static Guard verifyEquivalence(Orchestrators orchestrators) throws Exception {
         List<String> checks = new ArrayList<>();
-        Orchestrators orchestrators = new Orchestrators(snapshot);
-        Map<Mode, RunOutcome> seaRail = new LinkedHashMap<>();
-        Map<Mode, RunOutcome> joint = new LinkedHashMap<>();
-        for (Mode mode : Mode.values()) {
-            SearchStrategy strategy = SearchStrategy.valueOf(mode.name());
-            seaRail.put(mode, runner(orchestrators, Scenario.SEA_RAIL, mode).run());
-            joint.put(mode, runner(orchestrators, Scenario.JOINT, mode).run());
-        }
-        for (Scenario scenario : Scenario.values()) {
-            Map<Mode, RunOutcome> results = scenario == Scenario.SEA_RAIL ? seaRail : joint;
-            if (!results.get(Mode.ACTIVE).result().equals(results.get(Mode.ACTIVE_INLINE).result())) {
-                throw new IllegalStateException(scenario + " ACTIVE and ACTIVE_INLINE differ");
-            }
-            if (!results.get(Mode.ACTIVE).result().equals(results.get(Mode.SEQUENTIAL).result())) {
-                throw new IllegalStateException(scenario + " ACTIVE and SEQUENTIAL differ");
-            }
-            if (!results.get(Mode.ACTIVE).counters()
-                    .equals(results.get(Mode.ACTIVE_INLINE).counters())) {
-                throw new IllegalStateException(scenario
-                        + " ACTIVE and ACTIVE_INLINE counters differ");
-            }
-            checks.add(scenario.key() + ": three modes have the same full multiset; "
-                    + "ACTIVE and ACTIVE_INLINE counters are equal");
-        }
-        if (!orchestrators.joint().search(orchestrators.request(), orchestrators.parameters())
-                .equals(joint.get(Mode.ACTIVE).result())) {
-            throw new IllegalStateException("Standard entry differs from ACTIVE");
-        }
-        checks.add("standard entry equals ACTIVE");
+        List<String> violations = new ArrayList<>();
+        AtomicInteger counterViolations = new AtomicInteger();
+        AtomicInteger resultViolations = new AtomicInteger();
 
-        List<RouteCandidate> jointActive = castCandidates(joint.get(Mode.ACTIVE).result());
+        Map<Scenario, Map<Mode, RunOutcome>> results = new LinkedHashMap<>();
+        for (Scenario scenario : Scenario.values()) {
+            Map<Mode, RunOutcome> byMode = new LinkedHashMap<>();
+            for (Mode mode : Mode.values()) {
+                byMode.put(mode, runner(orchestrators, scenario, mode).run());
+            }
+            results.put(scenario, byMode);
+        }
+
+        for (Scenario scenario : Scenario.values()) {
+            Map<Mode, RunOutcome> byMode = results.get(scenario);
+            RunOutcome active = byMode.get(Mode.ACTIVE);
+            RunOutcome inline = byMode.get(Mode.ACTIVE_INLINE);
+            RunOutcome sequential = byMode.get(Mode.SEQUENTIAL);
+            checkResult(scenario.key() + " ACTIVE vs ACTIVE_INLINE",
+                    active.candidates(), inline.candidates(), checks, violations,
+                    resultViolations);
+            checkCounters(scenario.key() + " ACTIVE vs ACTIVE_INLINE counters",
+                    active.counters(), inline.counters(), checks, violations,
+                    counterViolations);
+            checkResult(scenario.key() + " ACTIVE vs SEQUENTIAL",
+                    active.candidates(), sequential.candidates(), checks, violations,
+                    resultViolations);
+            List<Candidate> standardRaw = scenario == Scenario.SEA_RAIL
+                    ? castCandidates(orchestrators.seaRail().search(orchestrators.request(),
+                            orchestrators.parameters()))
+                    : null;
+            List<RouteCandidate> standard = scenario == Scenario.SEA_RAIL
+                    ? standardRaw.stream().map(RouteCandidate::seaRail).toList()
+                    : orchestrators.joint().search(orchestrators.request(),
+                            orchestrators.parameters());
+            checkResult(scenario.key() + " standard entry equals ACTIVE",
+                    active.candidates(), standard, checks, violations, resultViolations);
+            if (scenario == Scenario.SEA_RAIL) {
+                long activeContinuations = active.counters().get(List.of(Rate.SEA, Rate.RAIL))
+                        .continuationsExamined();
+                long sequentialContinuations = sequential.counters()
+                        .get(List.of(Rate.SEA, Rate.RAIL)).continuationsExamined();
+                if (sequentialContinuations <= activeContinuations) {
+                    counterViolations.incrementAndGet();
+                    violations.add("SEQUENTIAL must examine more Sea -> Rail continuations than "
+                            + "ACTIVE: active=" + activeContinuations
+                            + " sequential=" + sequentialContinuations);
+                } else {
+                    checks.add("SEQUENTIAL examines the accepted additional continuations");
+                }
+            }
+            for (Mode mode : Mode.values()) {
+                checkMergeSums(scenario.key() + " " + mode, byMode.get(mode).counters(),
+                        violations, counterViolations);
+            }
+        }
+
+        List<RouteCandidate> seaRailActive = results.get(Scenario.SEA_RAIL)
+                .get(Mode.ACTIVE).candidates();
+        List<RouteCandidate> jointActive = results.get(Scenario.JOINT)
+                .get(Mode.ACTIVE).candidates();
         Map<List<Integer>, Long> topology = jointActive.stream()
                 .collect(Collectors.groupingBy(RouteCandidate::deliveryTypes,
                         LinkedHashMap::new, Collectors.counting()));
@@ -593,13 +748,18 @@ public final class Task008Benchmark {
                 List.of(215, 214), 139L,
                 List.of(995, 214), 121L,
                 List.of(215, 1222), 58L))) {
-            throw new IllegalStateException("Joint topology split differs: " + topology);
+            resultViolations.incrementAndGet();
+            violations.add("Joint topology split differs: " + topology);
+        } else {
+            checks.add("joint topology split 10/2/139/121/58");
         }
-        if (jointActive.size() != 330
-                || castCandidates(seaRail.get(Mode.ACTIVE).result()).size() != 139) {
-            throw new IllegalStateException("Controlled candidate counts differ");
+        if (jointActive.size() != 330 || seaRailActive.size() != 139) {
+            resultViolations.incrementAndGet();
+            violations.add("Controlled candidate counts differ: joint=" + jointActive.size()
+                    + " sea-rail=" + seaRailActive.size());
+        } else {
+            checks.add("joint 330 and Sea -> Rail 139 candidates");
         }
-        checks.add("joint 330 and Sea -> Rail 139 candidates");
 
         JsonNode manifest = JSON.readTree(MANIFEST.toFile());
         JsonNode resultJson = JSON.readTree(Path.of(
@@ -615,82 +775,191 @@ public final class Task008Benchmark {
                 .map(object -> object.path("key_orig").asText())
                 .collect(Collectors.groupingBy(key -> key, LinkedHashMap::new,
                         Collectors.counting()));
-        if (publicObjects.size() != 253 || publicKeys.size() != 253
-                || publicKeys.values().stream().anyMatch(count -> count != 1)) {
-            throw new IllegalStateException("Public slice keys differ");
-        }
         long details = publicObjects.stream()
                 .mapToLong(object -> object.path("detail").size()).sum();
-        if (details != 735) {
-            throw new IllegalStateException("Public detail count differs: " + details);
-        }
         Map<String, Long> candidateKeys = jointActive.stream()
                 .map(RouteCandidate::key)
                 .collect(Collectors.groupingBy(key -> key, LinkedHashMap::new,
                         Collectors.counting()));
-        for (String key : publicKeys.keySet()) {
-            if (!candidateKeys.containsKey(key)) {
-                throw new IllegalStateException("Missing public key " + key);
-            }
+        boolean publicKeysValid = publicObjects.size() == 253 && publicKeys.size() == 253
+                && publicKeys.values().stream().allMatch(count -> count == 1)
+                && publicKeys.keySet().stream().allMatch(key -> candidateKeys.containsKey(key)
+                        && candidateKeys.get(key) == 1);
+        if (!publicKeysValid || details != 735) {
+            resultViolations.incrementAndGet();
+            violations.add("Public slice differs: objects=" + publicObjects.size()
+                    + " uniqueKeys=" + publicKeys.size() + " details=" + details
+                    + " missingOrRepeated=" + publicKeys.keySet().stream()
+                            .filter(key -> !Long.valueOf(1L).equals(candidateKeys.get(key)))
+                            .toList());
+        } else {
+            checks.add("253 public keys are present once and 735 details are preserved");
         }
-        checks.add("253 public keys and 735 details are present once");
-        Map<String, Object> activeCounters = joint.get(Mode.ACTIVE).counters();
-        for (String key : List.of("215,214", "995,214", "215,1222")) {
-            Map<?, ?> counters = (Map<?, ?>) activeCounters.get(key);
-            long attempts = ((Number) counters.get("mergeAttempts")).longValue();
-            long candidates = ((Number) counters.get("candidates")).longValue();
-            long rejections = ((Number) counters.get("mergeRejections")).longValue();
-            if (attempts != candidates + rejections) {
-                throw new IllegalStateException("Merge sum differs for " + key);
-            }
-        }
-        for (String key : List.of("952", "519")) {
-            Map<?, ?> counters = (Map<?, ?>) activeCounters.get(key);
-            if (((Number) counters.get("mergeAttempts")).longValue() != 0
-                    || ((Number) counters.get("mergeRejections")).longValue() != 0) {
-                throw new IllegalStateException("Single topology has Merge work " + key);
-            }
-        }
-        checks.add("composite Merge sums hold and 952/519 have zero Merge");
 
         for (Scenario scenario : Scenario.values()) {
-            Runner runner = runner(orchestrators, scenario, Mode.ACTIVE);
-            RunOutcome serial = runner.run();
-            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                List<Future<RunOutcome>> futures = new ArrayList<>();
-                for (int i = 0; i < 4; i++) {
-                    futures.add(executor.submit(runner::run));
-                }
-                for (Future<RunOutcome> future : futures) {
-                    RunOutcome concurrent = future.get();
-                    if (!serial.result().equals(concurrent.result())
-                            || !serial.counters().equals(concurrent.counters())) {
-                        throw new IllegalStateException(scenario
-                                + " concurrent result or counters differ");
+            for (Mode mode : Mode.values()) {
+                RunOutcome baseline = results.get(scenario).get(mode);
+                Runner runner = runner(orchestrators, scenario, mode);
+                for (int concurrency : List.of(1, 4)) {
+                    List<RunOutcome> concurrent = concurrentRuns(runner, concurrency);
+                    for (int worker = 0; worker < concurrent.size(); worker++) {
+                        String label = scenario.key() + " " + mode + " c" + concurrency
+                                + " worker " + worker;
+                        checkResult(label, baseline.candidates(),
+                                concurrent.get(worker).candidates(), checks, violations,
+                                resultViolations);
+                        checkCounters(label + " counters", baseline.counters(),
+                                concurrent.get(worker).counters(), checks, violations,
+                                counterViolations);
                     }
                 }
             }
-            checks.add(scenario.key() + ": four concurrent requests keep result and counters");
         }
 
         Map<String, Map<String, Object>> counters = new LinkedHashMap<>();
-        for (Scenario scenario : Scenario.values()) {
-            Map<Mode, RunOutcome> results = scenario == Scenario.SEA_RAIL ? seaRail : joint;
-            for (Mode mode : Mode.values()) {
-                counters.put(scenario.key() + ":" + mode, results.get(mode).counters());
-            }
+        results.forEach((scenario, byMode) -> byMode.forEach((mode, run) ->
+                counters.put(scenario.key() + ":" + mode, counterReport(run.counters()))));
+        boolean passed = violations.isEmpty();
+        if (passed) {
+            checks.add("all result and counter equivalence checks passed before warmup");
         }
-        return new Guard(true, List.copyOf(checks), counters,
+        return new Guard(passed, List.copyOf(checks), List.copyOf(violations),
+                counterViolations.get(), resultViolations.get(), counters,
                 Map.of(Scenario.SEA_RAIL, 139L, Scenario.JOINT, 330L));
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<RouteCandidate> castCandidates(List<?> candidates) {
-        return (List<RouteCandidate>) candidates;
+    private static void checkResult(String label, List<RouteCandidate> expected,
+            List<RouteCandidate> actual, List<String> checks, List<String> violations,
+            AtomicInteger resultViolations) {
+        try {
+            Task008Equivalence.requireSame(label, expected, actual);
+            checks.add(label);
+        } catch (IllegalStateException failure) {
+            violations.add(failure.getMessage());
+            resultViolations.incrementAndGet();
+        }
     }
 
-    private static Snapshot loadSnapshot() throws IOException {
+    private static void checkCounters(String label,
+            Map<List<Integer>, SearchCounters.Snapshot> expected,
+            Map<List<Integer>, SearchCounters.Snapshot> actual, List<String> checks,
+            List<String> violations, AtomicInteger counterViolations) {
+        try {
+            Task008Equivalence.requireSameCounters(label, expected, actual);
+            checks.add(label);
+        } catch (IllegalStateException failure) {
+            violations.add(failure.getMessage());
+            counterViolations.incrementAndGet();
+        }
+    }
+
+    private static void checkMergeSums(String label,
+            Map<List<Integer>, SearchCounters.Snapshot> counters, List<String> violations,
+            AtomicInteger counterViolations) {
+        for (List<Integer> composite : List.of(List.of(215, 214), List.of(995, 214),
+                List.of(215, 1222))) {
+            SearchCounters.Snapshot value = counters.get(composite);
+            if (value != null && value.mergeAttempts() != value.candidates()
+                    + value.mergeRejections()) {
+                counterViolations.incrementAndGet();
+                violations.add(label + " Merge sum differs topology=" + composite
+                        + " attempts=" + value.mergeAttempts()
+                        + " candidates=" + value.candidates()
+                        + " rejections=" + value.mergeRejections());
+            }
+        }
+        for (List<Integer> single : List.of(List.of(952), List.of(519))) {
+            SearchCounters.Snapshot value = counters.get(single);
+            if (value != null && (value.mergeAttempts() != 0
+                    || value.mergeRejections() != 0)) {
+                counterViolations.incrementAndGet();
+                violations.add(label + " single topology has Merge work topology=" + single);
+            }
+        }
+    }
+
+    private static List<RunOutcome> concurrentRuns(Runner runner, int count) throws Exception {
+        CountDownLatch ready = new CountDownLatch(count);
+        CountDownLatch start = new CountDownLatch(1);
+        RunOutcome[] results = new RunOutcome[count];
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            int worker = i;
+            Thread thread = Thread.ofPlatform().name("task008-guard-" + worker).start(() -> {
+                ready.countDown();
+                try {
+                    start.await();
+                    results[worker] = runner.run();
+                } catch (Throwable error) {
+                    failure.compareAndSet(null, error);
+                }
+            });
+            threads.add(thread);
+        }
+        ready.await();
+        start.countDown();
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        if (failure.get() != null) {
+            throw new IllegalStateException("Concurrent guard failed", failure.get());
+        }
+        for (int i = 0; i < count; i++) {
+            if (results[i] == null) {
+                throw new IllegalStateException("Concurrent guard worker " + i + " has no result");
+            }
+        }
+        return List.of(results);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> List<T> castCandidates(List<?> candidates) {
+        return (List<T>) candidates;
+    }
+
+    private static Prepared prepare() throws Exception {
         JsonNode manifest = JSON.readTree(MANIFEST.toFile());
+        long referenceStart = System.nanoTime();
+        verifyReferenceHashes(manifest);
+        long referenceNanos = System.nanoTime() - referenceStart;
+
+        // The heap snapshot procedure requests GC itself, so its collections are measured apart
+        // from the collections that belong to the load phase. The load phase covers the eight CSV
+        // reads and the working search structures built from them, which is the ready snapshot.
+        GcSnapshot gcBeforeHeap = gc();
+        HeapSample heapBefore = heapSample();
+        GcSnapshot gcBeforeLoad = gc();
+        long loadStart = System.nanoTime();
+        Snapshot snapshot = loadSnapshot(manifest);
+        Orchestrators orchestrators = new Orchestrators(snapshot);
+        long loadNanos = System.nanoTime() - loadStart;
+        GcSnapshot gcAfterLoad = gc();
+        HeapSample heapAfter = heapSample();
+        GcSnapshot gcAfterHeap = gc();
+
+        Map<String, Object> report = loadReport(snapshot, loadNanos, heapBefore, heapAfter,
+                gcBeforeLoad, gcAfterLoad, gcBeforeHeap, gcAfterHeap);
+        report.put("referenceVerificationNanos", referenceNanos);
+        report.put("referenceVerificationFiles", 3);
+        report.put("searchStructures", List.of("SeaUnit", "RailUnit", "DropOffUnit",
+                "SocSearchOrchestrator", "RentUnit.byDirection", "SingleRateUnit",
+                "RoadUnit"));
+        report.put("structuresBuilt", true);
+        return new Prepared(snapshot, orchestrators, report);
+    }
+
+    private static void verifyReferenceHashes(JsonNode manifest) {
+        for (String reference : List.of("savedRequest", "expectedTree", "expectedJson")) {
+            JsonNode node = manifest.path(reference);
+            Path path = Path.of(node.path("path").asText());
+            if (!node.path("sha256").asText().equals(Task004Csv.sha256(path))) {
+                throw new IllegalStateException("SHA-256 mismatch " + path);
+            }
+        }
+    }
+
+    private static Snapshot loadSnapshot(JsonNode manifest) {
         if (manifest.path("sources").size() != 8) {
             throw new IllegalStateException("Expected eight manifest sources");
         }
@@ -703,23 +972,12 @@ public final class Task008Benchmark {
         for (JsonNode source : manifest.path("sources")) {
             Path path = Path.of(source.path("path").asText());
             String sha256 = source.path("sha256").asText();
-            String actual = Task004Csv.sha256(path);
-            if (!sha256.equals(actual)) {
-                throw new IllegalStateException("SHA-256 mismatch " + path);
-            }
             RateSet set = RateCsvLoader.load(path, sha256, missing);
             if (set.rates().size() != source.path("rows").asInt()) {
                 throw new IllegalStateException("Row count mismatch " + path);
             }
             sources.put(source.path("key").asText(), set);
             rows.put(source.path("key").asText(), (long) set.rates().size());
-        }
-        for (String reference : List.of("savedRequest", "expectedTree", "expectedJson")) {
-            JsonNode node = manifest.path(reference);
-            Path path = Path.of(node.path("path").asText());
-            if (!node.path("sha256").asText().equals(Task004Csv.sha256(path))) {
-                throw new IllegalStateException("SHA-256 mismatch " + path);
-            }
         }
         JsonNode parametersNode = manifest.path("parameters");
         Set<Integer> nak = new HashSet<>();
@@ -740,7 +998,8 @@ public final class Task008Benchmark {
     }
 
     private static Map<String, Object> loadReport(Snapshot snapshot, long loadNanos,
-            HeapSample before, HeapSample after, GcSnapshot gcBefore, GcSnapshot gcAfter) {
+            HeapSample before, HeapSample after, GcSnapshot gcBeforeLoad, GcSnapshot gcAfterLoad,
+            GcSnapshot gcBeforeHeap, GcSnapshot gcAfterHeap) {
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("durationNanos", loadNanos);
         report.put("durationUnit", "nanoseconds");
@@ -758,8 +1017,16 @@ public final class Task008Benchmark {
         report.put("heapBefore", heapMap(before));
         report.put("heapAfter", heapMap(after));
         report.put("heapDeltaBytes", after.usedAfter() - before.usedAfter());
-        report.put("gcCount", gcAfter.count() - gcBefore.count());
-        report.put("gcTimeMillis", gcAfter.timeMillis() - gcBefore.timeMillis());
+        report.put("gcCount", gcAfterLoad.count() - gcBeforeLoad.count());
+        report.put("gcTimeMillis", gcAfterLoad.timeMillis() - gcBeforeLoad.timeMillis());
+        report.put("gcScope", "load phase only, between the two heap snapshots");
+        report.put("heapBeforeSnapshotGcCount",
+                gcBeforeLoad.count() - gcBeforeHeap.count());
+        report.put("heapBeforeSnapshotGcTimeMillis",
+                gcBeforeLoad.timeMillis() - gcBeforeHeap.timeMillis());
+        report.put("heapAfterSnapshotGcCount", gcAfterHeap.count() - gcAfterLoad.count());
+        report.put("heapAfterSnapshotGcTimeMillis",
+                gcAfterHeap.timeMillis() - gcAfterLoad.timeMillis());
         return report;
     }
 
@@ -797,9 +1064,22 @@ public final class Task008Benchmark {
         return new GcSnapshot(count, time);
     }
 
-    private static void writeSummary(Path output, Profile profile,
+    private static List<String> writeSummary(Path output, Profile profile,
             List<Map<String, Object>> attempts, List<Map<String, Object>> diagnostics)
             throws IOException {
+        Map<String, Object> summary = summarize(profile, attempts, diagnostics);
+        writeJson(output.resolve("summary.json"), summary);
+        @SuppressWarnings("unchecked")
+        List<String> problems = (List<String>) summary.get("problems");
+        return problems;
+    }
+
+    /**
+     * Aggregates only complete, valid series. Incomplete groups keep their per-run diagnostics but
+     * contribute no metrics or comparisons and are returned as launch problems.
+     */
+    static Map<String, Object> summarize(Profile profile, List<Map<String, Object>> attempts,
+            List<Map<String, Object>> diagnostics) {
         Map<String, List<Map<String, Object>>> finalAttempts = new LinkedHashMap<>();
         for (Map<String, Object> attempt : attempts) {
             finalAttempts.computeIfAbsent((String) attempt.get("group"),
@@ -807,33 +1087,70 @@ public final class Task008Benchmark {
         }
         List<Map<String, Object>> configurations = new ArrayList<>();
         List<Map<String, Object>> excluded = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
         for (Map.Entry<String, List<Map<String, Object>>> group : finalAttempts.entrySet()) {
             Map<String, Object> attempt = group.getValue().get(group.getValue().size() - 1);
-            List<Map<String, Object>> runs = runs(attempt);
-            Map<String, Map<String, List<Double>>> metrics = new LinkedHashMap<>();
+            int windowMillis = (int) number(attempt, "windowMillis");
+            List<Map<String, Object>> wrappers = wrappers(attempt);
             Map<String, List<Map<String, Object>>> byMode = new LinkedHashMap<>();
             for (Mode mode : Mode.values()) {
-                List<Map<String, Object>> modeRuns = runs.stream()
-                        .filter(run -> mode.name().equals(run.get("mode")))
-                        .toList();
-                byMode.put(mode.name(), modeRuns);
-                metrics.put(mode.name(), summaryMetrics(modeRuns));
+                byMode.put(mode.name(), new ArrayList<>());
             }
+            List<Map<String, Object>> unassigned = new ArrayList<>();
+            for (Map<String, Object> wrapper : wrappers) {
+                String mode = string(runMap(wrapper), "mode");
+                if (byMode.containsKey(mode)) {
+                    byMode.get(mode).add(wrapper);
+                } else {
+                    unassigned.add(wrapper);
+                }
+            }
+            List<String> reasons = new ArrayList<>();
+            for (Map<String, Object> wrapper : unassigned) {
+                reasons.add(wrapper.get("id") + " has no valid mode");
+            }
+            for (Mode mode : Mode.values()) {
+                List<Map<String, Object>> modeWrappers = byMode.get(mode.name());
+                Set<Integer> repeats = new TreeSet<>();
+                for (Map<String, Object> wrapper : modeWrappers) {
+                    int repeat = (int) number(runMap(wrapper), "repeat");
+                    if (!repeats.add(repeat)) {
+                        reasons.add(mode + " repeat " + repeat + " is duplicated");
+                    }
+                }
+                if (modeWrappers.size() != profile.repeats()) {
+                    reasons.add(mode + " has " + modeWrappers.size() + " runs, expected "
+                            + profile.repeats());
+                }
+                for (int repeat = 1; repeat <= profile.repeats(); repeat++) {
+                    Map<String, Object> wrapper = find(modeWrappers, repeat);
+                    if (wrapper == null) {
+                        reasons.add(mode + " repeat " + repeat + " is missing");
+                    } else {
+                        validateRun(group.getKey(), profile, mode, repeat, windowMillis,
+                                wrapper, reasons);
+                    }
+                }
+            }
+            boolean included = reasons.isEmpty();
             Map<String, Object> configuration = new LinkedHashMap<>();
             configuration.put("group", group.getKey());
-            configuration.put("windowMillis", attempt.get("windowMillis"));
+            configuration.put("windowMillis", windowMillis);
+            Map<String, Map<String, List<Double>>> metrics = new LinkedHashMap<>();
             Map<String, Object> modeSummary = new LinkedHashMap<>();
             for (Mode mode : Mode.values()) {
+                List<Map<String, Object>> modeRuns = byMode.get(mode.name()).stream()
+                        .map(Task008Benchmark::runMap)
+                        .filter(run -> !run.isEmpty())
+                        .toList();
+                if (included) {
+                    metrics.put(mode.name(), summaryMetrics(modeRuns));
+                } else {
+                    metrics.put(mode.name(), Map.of());
+                }
                 Map<String, Object> summary = new LinkedHashMap<>();
                 summary.put("runs", byMode.get(mode.name()).stream()
-                        .map(run -> Map.of(
-                                "id", run.get("id"),
-                                "completed", run.get("completed"),
-                                "p50Nanos", run.get("p50Nanos"),
-                                "p95Nanos", run.get("p95Nanos"),
-                                "p99Nanos", run.get("p99Nanos"),
-                                "throughputPerSecond", run.get("throughputPerSecond"),
-                                "included", run.get("included")))
+                        .map(Task008Benchmark::runSummary)
                         .toList());
                 Map<String, Object> stats = new LinkedHashMap<>();
                 metrics.get(mode.name()).forEach((metric, values) -> {
@@ -845,15 +1162,28 @@ public final class Task008Benchmark {
                 modeSummary.put(mode.name(), summary);
             }
             configuration.put("modes", modeSummary);
-            configuration.put("comparisons", comparisons(metrics));
-            boolean included = byMode.values().stream().flatMap(List::stream)
-                    .allMatch(run -> Boolean.TRUE.equals(run.get("included")));
+            configuration.put("comparisons", included ? comparisons(metrics) : List.of());
             configuration.put("included", included);
             if (!included) {
-                excluded.add(Map.of("group", group.getKey(),
-                        "reason", "one or more runs is excluded"));
+                excluded.add(Map.of("group", group.getKey(), "reasons", reasons));
+                problems.add(group.getKey() + ": " + String.join("; ", reasons));
             }
             configurations.add(configuration);
+        }
+        for (Map<String, Object> wrapper : diagnostics) {
+            Map<String, Object> run = runMap(wrapper);
+            String id = String.valueOf(wrapper.get("id"));
+            if (number(wrapper, "exitCode") != 0) {
+                problems.add("diagnostic " + id + " exitCode=" + number(wrapper, "exitCode"));
+            } else if (run.isEmpty()) {
+                problems.add("diagnostic " + id + " has no run.json");
+            } else if (!Boolean.TRUE.equals(run.get("included"))) {
+                problems.add("diagnostic " + id + " is excluded");
+            } else if (run.get("diagnosticIterations") instanceof List<?> iterations
+                    && iterations.size() < 3) {
+                problems.add("diagnostic " + id + " has " + iterations.size()
+                        + " iterations, expected 3");
+            }
         }
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("task", "TASK-008");
@@ -863,21 +1193,140 @@ public final class Task008Benchmark {
         summary.put("attempts", attempts);
         summary.put("configurations", configurations);
         summary.put("excluded", excluded);
+        summary.put("problems", problems);
         summary.put("diagnostics", diagnostics);
-        writeJson(output.resolve("summary.json"), summary);
+        return summary;
+    }
+
+    private static void validateRun(String group, Profile profile, Mode mode, int repeat,
+            int windowMillis, Map<String, Object> wrapper, List<String> reasons) {
+        String id = String.valueOf(wrapper.get("id"));
+        if (number(wrapper, "exitCode") != 0) {
+            reasons.add(id + " exitCode=" + number(wrapper, "exitCode"));
+            return;
+        }
+        Map<String, Object> run = runMap(wrapper);
+        if (run.isEmpty()) {
+            reasons.add(id + " has no run.json");
+            return;
+        }
+        String scenario = group.substring(0, group.lastIndexOf("-c"));
+        int concurrency = Integer.parseInt(group.substring(group.lastIndexOf("-c") + 2));
+        requireEquals(id, "id", id, string(run, "id"), reasons);
+        requireEquals(id, "profile", profile.name(), string(run, "profile"), reasons);
+        requireEquals(id, "scenario", scenario, string(run, "scenario"), reasons);
+        requireEquals(id, "mode", mode.name(), string(run, "mode"), reasons);
+        requireEquals(id, "concurrency", (long) concurrency,
+                number(run, "concurrency"), reasons);
+        requireEquals(id, "repeat", (long) repeat, number(run, "repeat"), reasons);
+        requireEquals(id, "windowMillis", (long) windowMillis,
+                number(run, "windowMillis"), reasons);
+        requireEquals(id, "included", true, Boolean.TRUE.equals(run.get("included")), reasons);
+        requireEquals(id, "wrapper included", true,
+                Boolean.TRUE.equals(wrapper.get("included")), reasons);
+        requireEquals(id, "errors", 0L, number(run, "errors"), reasons);
+        requireEquals(id, "counterMismatches", 0L,
+                number(run, "counterMismatches"), reasons);
+        requireEquals(id, "resultMismatches", 0L,
+                number(run, "resultMismatches"), reasons);
+        Map<String, Object> equivalence = nested(run, "equivalence");
+        requireEquals(id, "equivalence.passed", true,
+                Boolean.TRUE.equals(equivalence.get("passed")), reasons);
+        if (equivalence.get("violations") instanceof List<?> violations
+                && !violations.isEmpty()) {
+            reasons.add(id + " equivalence violations=" + violations);
+        }
+        long completed = number(run, "completed");
+        if (completed < profile.minSamples()) {
+            reasons.add(id + " completed=" + completed + " below minSamples="
+                    + profile.minSamples());
+        }
+        if (number(run, "p50Nanos") <= 0) {
+            reasons.add(id + " has no positive p50Nanos");
+        }
+        if (number(run, "p99Nanos") < number(run, "p50Nanos")) {
+            reasons.add(id + " has p99Nanos below p50Nanos");
+        }
+        if (decimal(run, "throughputPerSecond") <= 0) {
+            reasons.add(id + " has no positive throughput");
+        }
+        if (!(run.get("samples") instanceof List<?> samples) || samples.isEmpty()) {
+            reasons.add(id + " has no raw samples");
+        }
+        if (run.get("exclusionReasons") instanceof List<?> exclusionReasons
+                && !exclusionReasons.isEmpty()) {
+            reasons.add(id + " exclusionReasons=" + exclusionReasons);
+        }
+    }
+
+    private static void requireEquals(String id, String field, Object expected, Object actual,
+            List<String> reasons) {
+        if (!Objects.equals(expected, actual)) {
+            reasons.add(id + " " + field + " expected=" + expected + " actual=" + actual);
+        }
+    }
+
+    private static Map<String, Object> find(List<Map<String, Object>> wrappers, int repeat) {
+        for (Map<String, Object> wrapper : wrappers) {
+            if (number(runMap(wrapper), "repeat") == repeat) {
+                return wrapper;
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, Object> runSummary(Map<String, Object> wrapper) {
+        Map<String, Object> run = runMap(wrapper);
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("id", wrapper.get("id"));
+        value.put("exitCode", wrapper.get("exitCode"));
+        value.put("included", wrapper.get("included"));
+        value.put("completed", wrapper.get("completed"));
+        if (run.isEmpty()) {
+            value.put("missing", true);
+            if (wrapper.containsKey("error")) {
+                value.put("error", wrapper.get("error"));
+            }
+            return value;
+        }
+        for (String key : List.of("mode", "concurrency", "repeat", "windowMillis", "included",
+                "completed", "p50Nanos", "p95Nanos", "p99Nanos", "throughputPerSecond",
+                "errors", "counterMismatches", "exclusionReasons")) {
+            if (run.containsKey(key)) {
+                value.put(key, run.get(key));
+            }
+        }
+        if (run.containsKey("error")) {
+            value.put("error", run.get("error"));
+        }
+        if (wrapper.containsKey("error")) {
+            value.put("error", wrapper.get("error"));
+        }
+        return value;
     }
 
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> runs(Map<String, Object> attempt) {
-        List<Map<String, Object>> runs = new ArrayList<>();
+    private static List<Map<String, Object>> wrappers(Map<String, Object> attempt) {
+        List<Map<String, Object>> wrappers = new ArrayList<>();
         for (Object value : (List<Object>) attempt.get("runs")) {
-            Map<String, Object> wrapper = (Map<String, Object>) value;
-            Object run = wrapper.get("run");
-            if (run instanceof Map<?, ?> map && !map.isEmpty()) {
-                runs.add((Map<String, Object>) map);
-            }
+            wrappers.add((Map<String, Object>) value);
         }
-        return runs;
+        return wrappers;
+    }
+
+    private static Map<String, Object> runMap(Map<String, Object> wrapper) {
+        Object run = wrapper.get("run");
+        if (run instanceof Map<?, ?> map && !map.isEmpty()) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> cast = (Map<String, Object>) map;
+            return cast;
+        }
+        return Map.of();
+    }
+
+    private static String string(Map<String, Object> map, String key) {
+        Object value = map.get(key);
+        return value == null ? null : value.toString();
     }
 
     private static List<Map<String, Object>> comparisons(
@@ -917,9 +1366,18 @@ public final class Task008Benchmark {
         environment.put("availableProcessors", Runtime.getRuntime().availableProcessors());
         environment.put("jvmVersion", System.getProperty("java.version"));
         environment.put("jvmVendor", System.getProperty("java.vendor"));
-        environment.put("jvmArgs", ManagementFactory.getRuntimeMXBean().getInputArguments());
-        environment.put("maxHeapBytes", Runtime.getRuntime().maxMemory());
-        environment.put("gitSha", gitSha());
+        environment.put("coordinatorJvmArgs",
+                ManagementFactory.getRuntimeMXBean().getInputArguments());
+        environment.put("coordinatorMaxHeapBytes", Runtime.getRuntime().maxMemory());
+        environment.put("measuredJvmArgsPerRun", "each run.json records the actual "
+                + "ManagementFactory.getRuntimeMXBean().getInputArguments() of that measured JVM");
+        Map<String, Object> revision = Task008Environment.revision();
+        environment.put("gitHead", revision.get("gitHead"));
+        environment.put("sourceTreeSha256", revision.get("sourceTreeSha256"));
+        environment.put("workingTreeDirty", revision.get("workingTreeDirty"));
+        environment.put("revision", revision);
+        environment.put("limits", Task008Environment.limits());
+        environment.put("measuredJvmArgs", JVM_ARGS);
         environment.put("fileCache", "OS page cache is not cleared; first load of each process "
                 + "reads local files, later processes may benefit from the warm cache");
         JsonNode manifest = JSON.readTree(MANIFEST.toFile());
@@ -932,18 +1390,9 @@ public final class Task008Benchmark {
         }
         environment.put("inputHashes", hashes);
         writeJson(output.resolve("environment.json"), environment);
-    }
-
-    private static String gitSha() {
-        try {
-            Process process = new ProcessBuilder("git", "rev-parse", "HEAD")
-                    .redirectErrorStream(true).start();
-            String value = new String(process.getInputStream().readAllBytes(),
-                    StandardCharsets.UTF_8).trim();
-            return process.waitFor() == 0 ? value : null;
-        } catch (Exception e) {
-            return null;
-        }
+        System.out.println("TASK-008 revision: HEAD=" + revision.get("gitHead")
+                + " dirty=" + revision.get("workingTreeDirty")
+                + " sourceTree=" + revision.get("sourceTreeSha256"));
     }
 
     private static void writeHashes(Path output) throws IOException {
@@ -1043,10 +1492,32 @@ public final class Task008Benchmark {
         RunOutcome run();
     }
 
+    /** One measured request: the accepted search call only, with no report representation. */
+    @FunctionalInterface
+    private interface MeasuredRunner {
+        void run();
+    }
+
+    /**
+     * One executed request. The raw search result is kept as returned; the TASK-008 comparison
+     * projection is built lazily only in the pre-window guard, never inside the measured window.
+     */
+    private record RunOutcome(List<?> raw, Map<List<Integer>, SearchCounters.Snapshot> counters,
+            Supplier<List<RouteCandidate>> projection) {
+
+        List<RouteCandidate> candidates() {
+            return projection.get();
+        }
+    }
+
     private record HeapSample(long usedBefore, long usedAfter, long max, String procedure) {
     }
 
     private record GcSnapshot(long count, long timeMillis) {
+    }
+
+    private record Prepared(Snapshot snapshot, Orchestrators orchestrators,
+            Map<String, Object> loadReport) {
     }
 
     private record Snapshot(JsonNode manifest, Map<String, RateSet> sources,
@@ -1054,14 +1525,15 @@ public final class Task008Benchmark {
             MissingColumns missing) {
     }
 
-    private record RunOutcome(List<?> result, Map<String, Object> counters) {
-    }
-
     private record Measurement(long windowNanos, Accounting accounting,
-            List<RequestSample> samples, long counterMismatches) {
+            List<RequestSample> samples, GcSnapshot gcBefore, GcSnapshot gcAfter,
+            long gcBeforeOffsetNanos, long gcAfterOffsetNanos,
+            Map<Integer, Long> firstRequestOffsets, long firstRequestOffsetNanos,
+            long startSpreadNanos) {
     }
 
-    private record Guard(boolean passed, List<String> checks,
+    private record Guard(boolean passed, List<String> checks, List<String> violations,
+            int counterViolations, int resultViolations,
             Map<String, Map<String, Object>> counters,
             Map<Scenario, Long> candidateCounts) {
 
@@ -1077,6 +1549,9 @@ public final class Task008Benchmark {
             Map<String, Object> report = new LinkedHashMap<>();
             report.put("passed", passed);
             report.put("checks", checks);
+            report.put("violations", violations);
+            report.put("counterViolations", counterViolations);
+            report.put("resultViolations", resultViolations);
             report.put("candidateCounts", Map.of(
                     "sea-rail", candidateCount(Scenario.SEA_RAIL),
                     "joint", candidateCount(Scenario.JOINT)));

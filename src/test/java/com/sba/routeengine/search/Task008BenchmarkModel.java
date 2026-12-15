@@ -61,7 +61,7 @@ final class Task008BenchmarkModel {
         }
 
         static Profile smoke() {
-            return new Profile("smoke", 500, 1_000, 20, 1, List.of(1), false);
+            return new Profile("smoke", 1_000, 2_000, 20, 1, List.of(1), false);
         }
 
         static Profile full() {
