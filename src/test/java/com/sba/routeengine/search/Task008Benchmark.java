@@ -339,7 +339,7 @@ public final class Task008Benchmark {
         Prepared prepared = prepare();
         output.put("load", prepared.loadReport());
 
-        Guard guard = verifyEquivalence(prepared.orchestrators());
+        Guard guard = verifyEquivalence(prepared.snapshot(), prepared.orchestrators());
         output.put("equivalence", guard.report());
         output.put("counterMismatches", guard.counterViolations());
         output.put("resultMismatches", guard.resultViolations());
@@ -407,7 +407,7 @@ public final class Task008Benchmark {
         Prepared prepared = prepare();
         output.put("load", prepared.loadReport());
 
-        Guard guard = verifyEquivalence(prepared.orchestrators());
+        Guard guard = verifyEquivalence(prepared.snapshot(), prepared.orchestrators());
         output.put("equivalence", guard.report());
         output.put("counterMismatches", guard.counterViolations());
         output.put("resultMismatches", guard.resultViolations());
@@ -676,7 +676,8 @@ public final class Task008Benchmark {
         return value;
     }
 
-    private static Guard verifyEquivalence(Orchestrators orchestrators) throws Exception {
+    private static Guard verifyEquivalence(Snapshot snapshot, Orchestrators orchestrators)
+            throws Exception {
         List<String> checks = new ArrayList<>();
         List<String> violations = new ArrayList<>();
         AtomicInteger counterViolations = new AtomicInteger();
@@ -761,7 +762,7 @@ public final class Task008Benchmark {
             checks.add("joint 330 and Sea -> Rail 139 candidates");
         }
 
-        JsonNode manifest = JSON.readTree(MANIFEST.toFile());
+        JsonNode manifest = snapshot.manifest();
         JsonNode resultJson = JSON.readTree(Path.of(
                 manifest.path("expectedJson").path("path").asText()).toFile());
         List<JsonNode> publicObjects = new ArrayList<>();
@@ -794,6 +795,33 @@ public final class Task008Benchmark {
                             .toList());
         } else {
             checks.add("253 public keys are present once and 735 details are preserved");
+        }
+
+        List<List<RouteCandidate>> jointByMode = new ArrayList<>();
+        for (Mode mode : Mode.values()) {
+            jointByMode.add(results.get(Scenario.JOINT).get(mode).candidates());
+        }
+        try {
+            List<List<String>> structuralIssuesByMode = Task008ReferenceStructure
+                    .differencesForModes(snapshot.manifest(), snapshot.sources(), jointByMode);
+            for (Mode mode : Mode.values()) {
+                String label = "joint " + mode + " TASK-006 SQL structure and presentation";
+                List<String> structuralIssues = structuralIssuesByMode.get(mode.ordinal());
+                if (structuralIssues.isEmpty()) {
+                    checks.add(label);
+                } else {
+                    for (String issue : structuralIssues) {
+                        violations.add(label + ": " + issue);
+                    }
+                    resultViolations.incrementAndGet();
+                }
+            }
+        } catch (Exception failure) {
+            for (Mode mode : Mode.values()) {
+                violations.add("joint " + mode
+                        + " TASK-006 SQL structure and presentation failed: " + failure);
+                resultViolations.incrementAndGet();
+            }
         }
 
         for (Scenario scenario : Scenario.values()) {

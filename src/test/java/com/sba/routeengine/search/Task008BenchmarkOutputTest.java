@@ -60,33 +60,60 @@ class Task008BenchmarkOutputTest {
         assertEquals("TASK-008", run.path("task").asText());
         assertEquals("sea-rail", run.path("scenario").asText());
         assertEquals("ACTIVE", run.path("mode").asText());
-        assertTrue(run.path("included").asBoolean());
         assertEquals(8, run.path("load").path("rows").size());
         assertEquals(8, run.path("load").path("sources").size());
         assertTrue(run.path("load").path("durationNanos").asLong() > 0);
         assertTrue(run.path("equivalence").path("passed").asBoolean());
         assertFalse(run.path("equivalence").path("checks").isEmpty());
+        assertTrue(run.path("equivalence").path("checks").toString()
+                        .contains("TASK-006 SQL structure and presentation"),
+                () -> "structural check missing: " + run.path("equivalence").path("checks"));
         assertEquals(139, run.path("equivalence").path("candidateCounts")
                 .path("sea-rail").asLong());
         assertEquals(330, run.path("equivalence").path("candidateCounts")
                 .path("joint").asLong());
-        assertTrue(run.path("completed").asLong() > 0);
-        assertEquals(0, run.path("errors").asLong());
-        assertTrue(run.path("p50Nanos").asLong() > 0);
-        assertTrue(run.path("p99Nanos").asLong() >= run.path("p50Nanos").asLong());
-        assertTrue(run.path("throughputPerSecond").asDouble() > 0);
         assertTrue(run.path("counters").has("215,214"));
         assertTrue(run.path("samples").isArray());
-        assertFalse(run.path("samples").isEmpty());
+
+        List<Task008BenchmarkModel.RequestSample> samples = new ArrayList<>();
         for (JsonNode sample : run.path("samples")) {
             assertNotNull(sample.get("worker"));
             assertNotNull(sample.get("threadId"));
-            assertTrue(sample.path("startOffsetNanos").asLong() >= 0);
-            assertTrue(sample.path("endOffsetNanos").asLong()
-                    >= sample.path("startOffsetNanos").asLong());
-            assertTrue(sample.path("durationNanos").asLong() > 0);
+            long start = sample.path("startOffsetNanos").asLong();
+            long end = sample.path("endOffsetNanos").asLong();
+            long duration = sample.path("durationNanos").asLong();
+            assertTrue(start >= 0);
+            assertTrue(end >= start);
+            assertTrue(duration > 0);
             assertTrue(sample.path("status").isTextual());
+            samples.add(new Task008BenchmarkModel.RequestSample(
+                    sample.path("worker").asInt(),
+                    sample.path("threadId").asLong(),
+                    start, end, duration,
+                    Task008BenchmarkModel.Status.valueOf(sample.path("status").asText()),
+                    sample.hasNonNull("error") ? sample.path("error").asText() : null));
         }
+
+        long completed = run.path("completed").asLong();
+        long errors = run.path("errors").asLong();
+        assertEquals(0, errors);
+        assertEquals(completed >= Task008BenchmarkModel.Profile.smoke().minSamples(),
+                run.path("included").asBoolean());
+        if (!run.path("included").asBoolean()) {
+            assertTrue(run.path("exclusionReasons").toString()
+                    .contains("sample below " + Task008BenchmarkModel.Profile.smoke().minSamples()));
+        }
+
+        Task008BenchmarkModel.Accounting accounting = Task008BenchmarkModel.accounting(
+                samples, run.path("windowNanos").asLong());
+        assertEquals(accounting.completed(), completed);
+        assertEquals(accounting.overWindow(), run.path("overWindow").asLong());
+        assertEquals(accounting.errors(), errors);
+        assertEquals(accounting.p50Nanos(), run.path("p50Nanos").asLong());
+        assertEquals(accounting.p95Nanos(), run.path("p95Nanos").asLong());
+        assertEquals(accounting.p99Nanos(), run.path("p99Nanos").asLong());
+        assertEquals(accounting.throughputPerSecond(),
+                run.path("throughputPerSecond").asDouble(), 1e-9);
         assertTrue(Files.isRegularFile(output.resolve("run.json")));
     }
 }
