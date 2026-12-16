@@ -51,7 +51,7 @@ record RouteCandidate(
     /** ALT-01/ALT-04: one source rate with no additional operation. */
     static RouteCandidate single(Rate rate) {
         return new RouteCandidate(List.of(rate.deliveryType()), List.of(rate.id()),
-                Candidate.keyOf(String.valueOf(rate.id())), rate.placeFrom(), rate.placeTo(),
+                RateSupport.keyOf(String.valueOf(rate.id())), rate.placeFrom(), rate.placeTo(),
                 rate.dateFrom(), rate.dateTo(), Set.of(), null);
     }
 
@@ -59,7 +59,7 @@ record RouteCandidate(
     static RouteCandidate seaRoad(Rate sea, RoadConnection connection) {
         Rate road = connection.road();
         return new RouteCandidate(List.of(Rate.SEA, Rate.ROAD), List.of(sea.id(), road.id()),
-                Candidate.keyFor(sea.id(), road.id()), sea.placeFrom(), road.placeTo(),
+                RateSupport.keyFor(sea.id(), road.id()), sea.placeFrom(), road.placeTo(),
                 max(sea.dateFrom(), road.dateFrom()), min(sea.dateTo(), road.dateTo()),
                 connection.dropOffIds(), road.placeFrom());
     }

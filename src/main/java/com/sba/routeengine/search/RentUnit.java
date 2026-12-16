@@ -49,11 +49,11 @@ public class RentUnit {
             return List.of();
         }
         LocalDate pairEnd = min(sea.dateTo(), rail.dateTo());
-        int pairAlarm = SeaUnit.normalized(sea.isAlarm());
+        int pairAlarm = RateSupport.normalized(sea.isAlarm());
         SearchCounters.Stage stage = SearchCounters.operationsStage();
         return candidates.stream()
                 .peek(rate -> stage.examined())
-                .filter(rate -> SeaUnit.normalized(rate.isAlarm()) == pairAlarm)
+                .filter(rate -> RateSupport.normalized(rate.isAlarm()) == pairAlarm)
                 .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
                 .filter(rate -> !pairEnd.isBefore(rate.dateFrom())
                         && !pairEnd.isAfter(rate.dateTo()))

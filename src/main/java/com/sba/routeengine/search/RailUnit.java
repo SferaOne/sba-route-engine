@@ -93,10 +93,10 @@ public class RailUnit {
                 .peek(stage::examined)
                 .filter(rate -> rate.deliveryType() == Rate.RAIL)
                 .filter(rate -> rate.unitType() == sea.unitType())
-                .filter(rate -> SeaUnit.normalized(rate.isAlarm())
-                        == SeaUnit.normalized(sea.isAlarm()))
-                .filter(rate -> SeaUnit.normalized(sea.placeToExtId())
-                        == SeaUnit.normalized(rate.placeFromExtId()))
+                .filter(rate -> RateSupport.normalized(rate.isAlarm())
+                        == RateSupport.normalized(sea.isAlarm()))
+                .filter(rate -> RateSupport.normalized(sea.placeToExtId())
+                        == RateSupport.normalized(rate.placeFromExtId()))
                 .filter(rate -> rate.placeTo() == request.placeTo())
                 .filter(rate -> hasJoinDirectories(rate, parameters))
                 .filter(rate -> rate.dateFrom() != null && rate.dateTo() != null)
@@ -131,7 +131,7 @@ public class RailUnit {
         if (rail.clientId() != null && rail.clientId() != 0
                 && sea.chartererId() != null
                 && parameters.fullNakCharterers().contains(sea.chartererId())) {
-            return SeaUnit.normalized(sea.clientId()) == SeaUnit.normalized(rail.clientId());
+            return RateSupport.normalized(sea.clientId()) == RateSupport.normalized(rail.clientId());
         }
         return true;
     }

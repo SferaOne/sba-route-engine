@@ -84,7 +84,8 @@ public class DropOffUnit {
 
     private static boolean compatible(Rate sea, Rate dropOff) {
         return dropOff.unitType() == sea.unitType()
-                && SeaUnit.normalized(dropOff.isAlarm()) == SeaUnit.normalized(sea.isAlarm())
+                && RateSupport.normalized(dropOff.isAlarm())
+                        == RateSupport.normalized(sea.isAlarm())
                 && sea.chartererId() != null && sea.chartererId().equals(dropOff.chartererId())
                 && sea.transporterId() != null
                 && sea.transporterId().equals(dropOff.transporterId());

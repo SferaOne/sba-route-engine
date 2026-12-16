@@ -31,20 +31,8 @@ public class SeaUnit {
      */
     public List<Rate> roots(int deliveryType, SearchRequest request, SearchParameters parameters) {
         SearchCounters.Stage stage = SearchCounters.rootsStage();
-        return rates.withPlaceFrom(request.placeFrom()).stream()
-                .peek(rate -> stage.examined())
-                .filter(rate -> rate.deliveryType() == deliveryType)
-                .filter(rate -> rate.unitType() == request.unitType())
-                .filter(rate -> request.placeFromExtId() == null
-                        || request.placeFromExtId().equals(normalized(rate.placeFromExtId())))
-                .filter(rate -> rate.placeFrom() != rate.placeTo())
-                .filter(rate -> rate.dateTo() != null
-                        && parameters.rootEndAtOrAfterBuildMoment(rate.dateTo()))
+        return RateSupport.rootCandidates(rates, deliveryType, request, parameters, stage)
                 .peek(rate -> stage.passed())
                 .toList();
-    }
-
-    static int normalized(Integer value) {
-        return value == null ? 0 : value;
     }
 }

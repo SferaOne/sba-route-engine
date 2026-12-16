@@ -59,9 +59,9 @@ class RoadUnit {
         return road.deliveryType() == Rate.ROAD
                 && road.placeFrom() == sea.placeTo()
                 && road.unitType() == sea.unitType()
-                && SeaUnit.normalized(road.isAlarm()) == SeaUnit.normalized(sea.isAlarm())
-                && SeaUnit.normalized(sea.placeToExtId())
-                        == SeaUnit.normalized(road.placeFromExtId())
+                && RateSupport.normalized(road.isAlarm()) == RateSupport.normalized(sea.isAlarm())
+                && RateSupport.normalized(sea.placeToExtId())
+                        == RateSupport.normalized(road.placeFromExtId())
                 && road.placeTo() == request.placeTo()
                 && hasDestinationDirectories(road, parameters)
                 && road.dateFrom() != null && road.dateTo() != null
@@ -91,7 +91,7 @@ class RoadUnit {
         if (road.clientId() != null && road.clientId() != 0
                 && sea.chartererId() != null
                 && parameters.fullNakCharterers().contains(sea.chartererId())) {
-            return SeaUnit.normalized(sea.clientId()) == SeaUnit.normalized(road.clientId());
+            return RateSupport.normalized(sea.clientId()) == RateSupport.normalized(road.clientId());
         }
         return true;
     }

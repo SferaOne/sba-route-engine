@@ -32,7 +32,7 @@ public record SocResult(
     static SocResult of(Rate sea, Rate rail, Rate rent) {
         return new SocResult(sea, rail, rent, sea.placeFrom(), rail.placeTo(),
                 max(sea.dateFrom(), rail.dateFrom()), min(sea.dateTo(), rail.dateTo()),
-                Candidate.keyFor(sea.id(), rail.id()));
+                RateSupport.keyFor(sea.id(), rail.id()));
     }
 
     public int seaId() {
