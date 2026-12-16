@@ -1,49 +1,59 @@
 # Отчёт аудита TASK-009 — JVM Deslop и архитектурный аудит
 
-Офлайн-аудит принятого одно-JVM среза на кандидате TASK-008 `920200b90863a3206ab1155377f3ab1fc71db90a`. Изменения рабочего кода, тестов, сборки, эталонов и контрактов не выполнялись. Отчёт содержит доказанные наблюдения, кандидатов на упрощение для решения по TASK-010 и ограничения проверки.
+Офлайн-аудит принятого одно-JVM среза на кандидате TASK-008 `920200b90863a3206ab1155377f3ab1fc71db90a`. Изменения рабочего кода, тестов, сборки, эталонов и контрактов не выполнялись. Отчёт содержит доказанные наблюдения, кандидатов на упрощение для решения по TASK-010 и ограничения проверки. Доработка после ревью попытки 1 исправляет формулировки F-08, F-17, F-19, F-20, F-22 и предложений C-07, C-09, C-10; код не менялся.
 
 | Поле | Значение |
 | --- | --- |
 | Task ID | TASK-009 |
-| Статус workflow | `APPROVED` (подтверждено `workflow.py check TASK-009`, не изменялся) |
+| Статус workflow | `REWORK_REQUIRED` (подтверждено `workflow.py check TASK-009`; вердикт ревью попытки 1 — `REWORK_REQUIRED`) |
 | TASK-008 | `ACCEPTED` (подтверждено `workflow.py check TASK-008`) |
 | Base (status.json) | `30d9bcef27d53ceef48c0d89c647f49bef87972f` |
-| Рабочая ревизия (HEAD) | `30d9bcef27d53ceef48c0d89c647f49bef87972f` («TASK-009 Created») |
-| Кандидат аудита | `920200b90863a3206ab1155377f3ab1fc71db90a` («TASK-008 Reworked 2», предок HEAD) |
+| Зарегистрированный кандидат TASK-009 (ревью) | `3be349a3576c41fbe9c614d596aa40c022192eaa` («TASK-009 Implemented») |
+| Рабочая ревизия доработки (HEAD) | `3be349a3576c41fbe9c614d596aa40c022192eaa`; рабочее дерево на входе доработки: `M specs/TASK-009/status.json` (workflow), `?? specs/TASK-009/review.md` (Reviewer); исходники не изменялись |
+| Кандидат аудита | `920200b90863a3206ab1155377f3ab1fc71db90a` («TASK-008 Reworked 2», предок base TASK-009) |
 | Дерево `src/main/java` кандидата | `119b871b78cca0c0324ff99d5b09b4b6496f98aa` |
-| Дерево `src` кандидата / HEAD | `607319289a9a5951afa1a7a35b8276a030486fcb` / совпадает |
-| Хеш исходников архива TASK-008 (`sourceTreeSha256`, 39 файлов) | `095a0a1bc804c1ba4d535f77edd86d634bdc502a2cc2810e00f82344370a6c87` |
-| Архив TASK-008 | `/tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` |
-| SHA-256 архива TASK-008 | `edb70e4925f5ea9057a6fd2648cd6b06e98992655a66a5bb0dc1ecf4ec4adc57` |
+| Дерево `src` кандидата / зарегистрированного кандидата / HEAD | `607319289a9a5951afa1a7a35b8276a030486fcb` / совпадает / совпадает |
+| Хеш исходников архива TASK-008 (`sourceTreeSha256`, 39 файлов) | `095a0a1bc804c1ba4d535f77edd86d634bdc502a2cc2810e00f82344370a6c87` (независимо пересчитан по Git) |
+| Архив TASK-008 (путь из принятого ревью) | `/tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` — **на момент доработки отсутствует**, см. CR-1 |
+| SHA-256 архива TASK-008 (по `review.md`) | `edb70e4925f5ea9057a6fd2648cd6b06e98992655a66a5bb0dc1ecf4ec4adc57` — текущая сверка файла невозможна, см. CR-1 |
 | JDK | Corretto `/home/maxim/.jdks/corretto-21.0.5`, `javac 21.0.5`, `jdeps 21.0.5` |
-| Каталог артефактов аудита | `/tmp/sba-task009.yHXzPw` (классы, `jdeps.txt`, графы); повторная сборка — `/tmp/sba-task009.repro.rqH4CT` |
-| Итог | `COMPLETED`, CR не требуется |
+| Каталог артефактов доработки | `/tmp/sba-task009.rework.vruEFY` (классы, `jdeps.txt`, графы, проба); повторная сборка — `/tmp/sba-task009.rework2.XjnS3r`; артефакты ревью — `/tmp/sba-task009.review.FhTvlO` |
+| Итог | `CHANGE_REQUESTED`: замечания 2–4 исправлены, замечание 1 (архив) заблокировано CR-1 |
+
+## 0. Ответ на замечания ревью попытки 1
+
+| № | Приоритет | Что сделано |
+| --- | --- | --- |
+| 1 | P1, AC-001/AC-003 | Архив по записанному пути отсутствует; поиск по имени и по SHA-256 среди 384 архивов не нашёл копию. Точное восстановление по сумме невозможно. Открыт `change-request.md` (CR-1); AC-001/AC-005 отмечены как частично подтверждённые. |
+| 2 | P1, AC-003/AC-004 | Формулировка F-17 исправлена: повторная проверка `compatible` избыточна только в общем `merge` режимов `ACTIVE`/`ACTIVE_INLINE`. `SEQUENTIAL` и Sea → Road передают нефильтрованный список, поэтому там проверка обязательна. C-07 ограничен двумя активными режимами, сохраняет второй проход и единицу учёта просмотров; проба `[300]`/`[300, 301]` → `{300}` воспроизведена. |
+| 3 | P2, AC-003/AC-004 | F-08, F-19, F-20 и C-09 приведены к §8: диапазоны `ACTIVE`/`ACTIVE_INLINE` расходятся в `joint-c1` (p95, throughput) и `joint-c4` (p95, p99, throughput); сравнение охватывает весь переход, вклад executor отдельно не измерен. Байткод подтверждает `Supplier`, аллокации после JIT остаются гипотезой; влияние удаления индексов на задержку запроса не проверено. |
+| 4 | P2, AC-005 | §5 и §7 исправлены: поставка TASK-009 — `git diff --name-status 30d9bce 3be349a` (`A specs/TASK-009/implementation.md`, `M specs/TASK-009/status.json`); `30d9bce..920200b` — обратное сравнение с принятым TASK-008, а не поставка TASK-009. Указаны актуальные пути артефактов. |
 
 ## 1. Вход аудита и принятый baseline (AC-001)
 
 Зафиксированы и сверены:
 
-- `workflow.py check TASK-009` → `APPROVED`; `workflow.py check TASK-008` → `ACCEPTED`. Файл `specs/TASK-009/status.json` изменён workflow (переход `DRAFT` → `APPROVED`), не Implementer; других изменений в рабочем дереве нет (`git status --porcelain` → только ` M specs/TASK-009/status.json`).
-- Кандидат `920200b…` — предок HEAD; `git diff --stat 920200b HEAD -- src build.gradle settings.gradle` пуст, рабочее дерево `src` идентично кандидату, `git status --porcelain src build.gradle` пуст. Аудит выполнен на исходниках, извлечённых `git archive 920200b -- src/main/java` в `/tmp/sba-task009.yHXzPw`.
-- `git rev-parse 920200b:src/main/java` = `119b871b…`; `git rev-parse 920200b:src` = `607319289a…` = `HEAD:src`.
-- SHA-256 архива независимого ревью TASK-008 совпал: `edb70e4925f5ea9057a6fd2648cd6b06e98992655a66a5bb0dc1ecf4ec4adc57` (`sha256sum`). Архив читается, содержит 45 журналов замеров (36 итоговых: 4 группы × 9 запусков; 9 первичных `joint-c1` с окном 30 с), 6 диагностических журналов и 6 журналов `smoke`.
-- `sourceTreeSha256` архива независимо пересчитан по Git-объектам кандидата: 39 файлов (`build.gradle`, 26 файлов `src/main/java/com/sba/routeengine/search`, 12 файлов `Task008*.java`), все 39 хешей совпали с `full/environment.json.revision.sourceFiles`, лишних и недостающих нет; итог `095a0a1b…` совпал с архивом. Значит измеренный в архиве код идентифицирован как кандидат `920200b`.
-- В `full/environment.json`: `gitHead=920200b…`, `workingTreeDirty=true`, `gitStatus=["M specs/TASK-008/status.json"]`, `gitDiffSha256=bf18b667…` (файл статуса управляется workflow и на код не влияет). 11 SHA-256 входов манифеста присутствуют; машина i5-1135G7, 8 видимых CPU, Corretto 21.0.5, `-XX:+UseG1GC -Xms1g -Xmx1g`, страничный кэш ОС не сбрасывался.
-- JUnit: независимый прогон `./gradlew --offline test --rerun-tasks` завершился с exit 0 (`BUILD SUCCESSFUL in 53s`); по JUnit XML 31 набор, **228 тестов**, 0 отказов, 0 ошибок, 0 пропусков. Прогон повторён на коде, побайтно совпадающем с кандидатом.
-- SQL-срез подтверждён независимым прогоном целевых тестов: `Task006PublicRatesTest` — JSON 254 объекта / 738 деталей, публичных **253 / 735**, исключён ключ `4ba60002d85ccb7d3c63a3ad7ad51ac2`; полный поток **330** кандидатов, из них 253 общих и **77** вне среза; `Task007ReferenceComparisonTest` — 330 кандидатов в обоих режимах, разбиение 139/121/58/10/2, публичное 107/96/38/10/2, 735 деталей, 145 привязок Drop Off и 96 Rent, проекция JSON `{59=17, 65=21, 72=215}`.
-- Область измерений TASK-008: один снимок из 8 CSV (489 605 строк: 43 623 + 39 900 + 4 206 + 191 270 + 16 779 + 22 784 + 60 327 + 110 716), запрос 2 → 72, оборудование 8, `placeFromExtId` не задан, момент построения `2024-04-05T00:00:00+03:00`, тип Drop Off 259, подстановка агента 8332, пустой NAK, контролируемые значения `clientId=0`, `isAgent=false`, `conditionId=0`, `ReferenceDirectories.assumeComplete()`. Профиль `full`: прогрев 15 с, окно 30 с (для `joint-c1` продлено до 60 с с сохранением первичной серии), `minSamples=1000`, 3 повтора, конкурентность 1 и 4. Сводка архива: `attempts=5`, `configurations=4`, `excluded=[]`, `problems=[]`.
+- `workflow.py check TASK-009` → `REWORK_REQUIRED` (exit 0); `workflow.py check TASK-008` → `ACCEPTED` (exit 0). `specs/TASK-009/status.json` переведён workflow (`attempt=1`, `candidate=3be349a…`), `review.md` создан Reviewer; Implementer их не изменял. Исходники, тесты и сборка не менялись.
+- Кандидат аудита `920200b…` — предок base `30d9bce…` и зарегистрированного кандидата `3be349a…`; `git merge-base --is-ancestor 920200b HEAD` = 0, `git diff --exit-code 920200b 3be349a -- src build.gradle settings.gradle gradle gradlew gradlew.bat reference` = 0, `git diff --stat 30d9bce 3be349a -- src` пуст. Аудит выполнен на исходниках, извлечённых `git archive 920200b -- src/main/java`.
+- `git rev-parse 920200b:src/main/java` = `119b871b…`; `920200b:src` = `607319289a…` = `3be349a:src` = `HEAD:src`.
+- Архив TASK-008: при первой попытке SHA-256 `edb70e49…` совпал с `specs/TASK-008/review.md`; архив содержал 45 журналов замеров (36 итоговых: 4 группы × 9 запусков; 9 первичных `joint-c1`), 6 диагностических журналов и 6 `smoke`. На момент доработки по записанному пути `/tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` файла нет; поиск по имени и по SHA-256 среди 384 доступных архивов копию не нашёл (CR-1). Поэтому сумма ZIP и состав сырых журналов в этой попытке не перепроверены; 36 итоговых запусков и область измерений остаются по опубликованному принятому ревью TASK-008.
+- `sourceTreeSha256` независимо пересчитан по Git-объектам кандидата: 39 файлов (`build.gradle`, 26 файлов `src/main/java/com/sba/routeengine/search`, 12 файлов `Task008*.java`), пофайловые хеши соответствуют перечню принятого ревью, итог `095a0a1b…`. Это доказательство не требует ZIP; сами `full/environment.json` и сырые журналы в доработке недоступны (CR-1).
+- Манифест `sources.json` (проверен в репозитории): 8 CSV / 489 605 строк, 11 SHA-256 (8 входов, запрос, дерево, JSON), запрос 2 → 72, оборудование 8, `placeFromExtId` не задан, момент построения `2024-04-05T00:00:00+03:00`, тип Drop Off 259, подстановка агента 8332, пустой NAK, `clientId=0`, `isAgent=false`, `conditionId=0`, `ReferenceDirectories.assumeComplete()`. Параметры профиля и машина — по опубликованному принятому ревью TASK-008: i5-1135G7, 8 видимых CPU, Corretto 21.0.5, `-XX:+UseG1GC -Xms1g -Xmx1g`, страничный кэш ОС не сбрасывался; `full`: прогрев 15 с, окно 30 с (для `joint-c1` — 60 с с сохранением первичной серии), `minSamples=1000`, 3 повтора, конкурентность 1 и 4.
+- JUnit: `./gradlew --offline test --rerun-tasks` — exit 0, `BUILD SUCCESSFUL in 58s`; по JUnit XML 31 набор, **228 тестов**, 0 отказов, 0 ошибок, 0 пропусков. Прогон выполнен на коде `3be349a`, побайтно совпадающем с кандидатом.
+- SQL-срез подтверждён свежим прогоном целевых тестов: `Task006PublicRatesTest` — JSON 254 объекта / 738 деталей, публичных **253 / 735**, исключён ключ `4ba60002d85ccb7d3c63a3ad7ad51ac2`; полный поток **330** кандидатов, из них 253 общих и **77** вне среза; `Task007ReferenceComparisonTest` — 330 кандидатов в обоих режимах, разбиение 139/121/58/10/2, публичное 107/96/38/10/2, 735 деталей, 145 привязок Drop Off и 96 Rent, проекция JSON `{59=17, 65=21, 72=215}`.
+- Первоначальный аудит (до очистки `/tmp`) зафиксировал в архиве `attempts=5`, `configurations=4`, `excluded=[]`, `problems=[]`; в доработке это не перепроверено из-за отсутствия архива (CR-1).
 
 ## 2. Статический граф и роли (AC-002)
 
-Метод: `javac --release 21` по 26 файлам `src/main/java` кандидата в `/tmp/sba-task009.yHXzPw/classes`, затем `jdeps -verbose:class -filter:none`. Из журнала `jdeps` выделены внутрипроектные рёбра уровня классов и отдельно нормализованные (вложенные классы свёрнуты во внешние, self-рёбра удалены).
+Метод: `javac --release 21` по 26 файлам `src/main/java` кандидата в `/tmp/sba-task009.rework.vruEFY/classes`, затем `jdeps -verbose:class -filter:none`. Из журнала `jdeps` выделены внутрипроектные рёбра уровня классов и отдельно нормализованные (вложенные классы свёрнуты во внешние, self-рёбра удалены).
 
 | Артефакт | Размер | SHA-256 |
 | --- | ---: | --- |
-| `/tmp/sba-task009.yHXzPw/jdeps.txt` | 596 строк | `cbe4a5135f149cd10ef9add5def75eae4c26c95463aae59ef8f6b780a769e37d` |
-| `/tmp/sba-task009.yHXzPw/project-edges.txt` (рёбра по формуле плана) | 125 рёбер | `2579b1fe1bd9260917414d42bf16f5c018a7d1748c2ff41b313a1aeb53791ace` |
-| `/tmp/sba-task009.yHXzPw/project-edges-normalized.txt` (уровень классов) | 91 ребро | `d0b6cc35ac4ff67204fcfd83684a306cbfc2938487e890b83dc84b8dc5ec4a7a` |
+| `/tmp/sba-task009.rework.vruEFY/jdeps.txt` | 596 строк | `cbe4a5135f149cd10ef9add5def75eae4c26c95463aae59ef8f6b780a769e37d` |
+| `/tmp/sba-task009.rework.vruEFY/project-edges.txt` (рёбра по формуле плана) | 125 рёбер | `2579b1fe1bd9260917414d42bf16f5c018a7d1748c2ff41b313a1aeb53791ace` |
+| `/tmp/sba-task009.rework.vruEFY/project-edges-normalized.txt` (уровень классов) | 91 ребро | `d0b6cc35ac4ff67204fcfd83684a306cbfc2938487e890b83dc84b8dc5ec4a7a` |
 
-Воспроизводимость: сборка и `jdeps` повторены в отдельном каталоге `/tmp/sba-task009.repro.rqH4CT` (exit 0/0); `jdeps.txt` совпал побайтно (`cbe4a513…`), `project-edges.txt` совпал (`2579b1fe…`), `diff -u` пуст.
+Воспроизводимость: сборка и `jdeps` повторены в отдельном каталоге `/tmp/sba-task009.rework2.XjnS3r` (exit 0/0); `jdeps.txt` совпал побайтно (`cbe4a513…`), `project-edges.txt` совпал (`2579b1fe…`), `diff -u` пуст. Дополнительно `diff -u` с `jdeps.txt` независимого ревью `/tmp/sba-task009.review.FhTvlO` пуст.
 
 Разметка ролей (по исходникам кандидата):
 
@@ -88,7 +98,7 @@
 | Область | Что проверено | Наблюдение / статус |
 | --- | --- | --- |
 | Загрузка CSV | `RateCsvLoader.load` и `sha256` | **F-07.** Каждый CSV читается дважды: сначала целиком для SHA-256 ([RateCsvLoader.java:37,102–114](../../src/main/java/com/sba/routeengine/search/RateCsvLoader.java#L37)), затем повторно для разбора ([RateCsvLoader.java:42](../../src/main/java/com/sba/routeengine/search/RateCsvLoader.java#L42)). Для 8 файлов ≈ 151,4 MiB это двойной объём чтения в фазе загрузки. Замер фазы загрузки архива: 2,55–3,37 с (включает чтение, проверку SHA и построение всех структур); раздельного вклада двойного чтения нет. Подтверждено (код), влияние на задержку не измерялось. |
-| Индексы `RateSet` | `RateSet.of/index` ([RateSet.java:24–28,53–62](../../src/main/java/com/sba/routeengine/search/RateSet.java#L24)); фактические вызовы `withPlaceFrom/withPlaceTo` в рабочем снимке benchmark ([Task008Benchmark.java:1591–1615](../../src/test/java/com/sba/routeengine/search/Task008Benchmark.java#L1591)) | **F-08.** `RateSet` всегда строит оба индекса (`byPlaceFrom`, `byPlaceTo`) независимо от роли набора. В рабочем снимке benchmark построено 18 индексов `RateSet` (8 наборов × 2 + 2 у объединённого 952/519) и один `RentUnit.byDirection`; реально читаются 7: `byPlaceFrom` для `sea`, `socsea`, `rail`, `car`, объединённого 952/519; `byPlaceTo` для `dropoff`; `RentUnit.byDirection`. Не читаются 12: оба индекса `direct` и `endtoend` (используется только `.rates()`), `byPlaceTo` для `sea`/`socsea`/`rail`/`car`/объединённого 952/519, оба индекса `rent` (`RentUnit` строит свой `byDirection`), `byPlaceFrom` для `dropoff`. Подтверждено (код + места вызовов). Влияние — время и память фазы загрузки (измерено: 2,55–3,37 с, +157,53–157,92 МБ heap на весь снимок); на задержку запроса не влияет. Отдельного измерения доли неиспользуемых индексов нет. |
+| Индексы `RateSet` | `RateSet.of/index` ([RateSet.java:24–28,53–62](../../src/main/java/com/sba/routeengine/search/RateSet.java#L24)); фактические вызовы `withPlaceFrom/withPlaceTo` в рабочем снимке benchmark ([Task008Benchmark.java:1591–1615](../../src/test/java/com/sba/routeengine/search/Task008Benchmark.java#L1591)) | **F-08.** `RateSet` всегда строит оба индекса (`byPlaceFrom`, `byPlaceTo`) независимо от роли набора. В рабочем снимке benchmark построено 18 индексов `RateSet` (8 наборов × 2 + 2 у объединённого 952/519) и один `RentUnit.byDirection`; реально читаются 7: `byPlaceFrom` для `sea`, `socsea`, `rail`, `car`, объединённого 952/519; `byPlaceTo` для `dropoff`; `RentUnit.byDirection`. Не читаются 12: оба индекса `direct` и `endtoend` (используется только `.rates()`), `byPlaceTo` для `sea`/`socsea`/`rail`/`car`/объединённого 952/519, оба индекса `rent` (`RentUnit` строит свой `byDirection`), `byPlaceFrom` для `dropoff`. Подтверждено (код + места вызовов). Влияние — время и память фазы загрузки (измерено: 2,55–3,37 с, +157,53–157,92 МБ heap на весь снимок); в запросе benchmark эти 12 структур не читаются. Влияние их удаления на задержку запроса отдельно не измерено и остаётся предметом проверки (C-10); отдельного измерения их доли в heap также нет. |
 | Копии и производные представления | `concat` + `RateSet.of` для 952/519; `RentUnit.byDirection` | **F-09.** Объединённый `RateSet` 952+519 (83 523 ставки) создаётся копированием списка, повторной сортировкой, проверкой уникальности id и построением двух индексов, хотя исходные `RateSet` `direct` и `endtoend` остаются в снимке (дублируются списки и индексы, объекты `Rate` общие). Места: [Task008Benchmark.java:1608–1609](../../src/test/java/com/sba/routeengine/search/Task008Benchmark.java#L1608), [Task004ReferenceDatasetTest.java:1011](../../src/test/java/com/sba/routeengine/search/Task004ReferenceDatasetTest.java#L1011), [Task006PublicRatesTest.java:592–593](../../src/test/java/com/sba/routeengine/search/Task006PublicRatesTest.java#L592), [Task007ReferenceComparisonTest.java:125–126](../../src/test/java/com/sba/routeengine/search/Task007ReferenceComparisonTest.java#L125). Подтверждено (код). Влияние — память/время загрузки; отдельного измерения нет. |
 | Совместный доступ к снимку | `RateSet`/`Rate` immutable; `active` ветви на разных наборах; композиция benchmark | **F-10.** Совместно используются: `RateSet sea` (два `SeaUnit`), `RateSet rail` (два `RailUnit`), `DropOffUnit` (`SearchOrchestrator` и `RoadUnit`). Мутаций нет (`List.copyOf`, `Map.copyOf`, `Rate` — record). Параллельные ветви `ACTIVE` читают разные наборы (`sea`, `dropoff`). Подтверждено. Нарушений не найдено. |
 | Граница расчёта и эталонов | `grep` по `src/main/java` на `reference`, `expected-results`, `result.json`, `prc_rate_tree`; `ReferenceDirectories` | **F-11.** Production-код не обращается к `reference/`: совпадения только в javadoc/именах. `RateCsvLoader` читает переданный вызывающим путь; справочники задаются явным допущением `ReferenceDirectories.assumeComplete()`. Всё чтение эталонов — в тестах (`Task004Csv`, `Task006PublicRatesTest`, `Task008ReferenceStructure`, `Task008Benchmark.verifyReferenceHashes`). Подтверждено. Нарушений не найдено. |
@@ -102,12 +112,12 @@
 | Корни M-01 | `SeaUnit.roots` ([SeaUnit.java:24–45](../../src/main/java/com/sba/routeengine/search/SeaUnit.java#L24)) и `SingleRateUnit.roots` ([SingleRateUnit.java:22–36](../../src/main/java/com/sba/routeengine/search/SingleRateUnit.java#L22)) | **F-14.** 5 из 6 предикатов идентичны (`deliveryType`, `unitType`, `placeFromExtId` с нормализацией, `placeFrom != placeTo`, `dateTo != null && rootEndAtOrAfterBuildMoment`); `SingleRateUnit` добавляет `placeTo == request.placeTo`. Подтверждено построчным сравнением. Кандидат C-01. |
 | Стык Rail/Road | `RailUnit.connections(3-арг)` ([RailUnit.java:87–111](../../src/main/java/com/sba/routeengine/search/RailUnit.java#L87)), `RailUnit.joint` (54–79), `connections(4-арг)` (31–44); `RoadUnit.joins` ([RoadUnit.java:57–74](../../src/main/java/com/sba/routeengine/search/RoadUnit.java#L57)) | **F-15.** `hasJoinDirectories` ≡ `hasDestinationDirectories`; `nakClientMatches` идентичны дословно; `chartererMatches` совпадает, кроме исключения места 58 только в Rail (ALT-02: «Для 1222 сравнение действует и в месте 58»); остальные предикаты стыка (оборудование, alarm, ext, `placeTo == request.placeTo`, даты, строгий интервал) идентичны. В `RoadUnit.joins` проверка `road.placeFrom() == sea.placeTo()` дублирует бакет `rates.withPlaceFrom(sea.placeTo())` ([RoadUnit.java:38,60](../../src/main/java/com/sba/routeengine/search/RoadUnit.java#L38)). Подтверждено. Кандидат C-02. |
 | Перегрузки RailUnit и счётчики | `RailUnit.joint` (54–79), `SearchCounters.Stage` (25–74), `Counter` (188–244) | **F-16.** Три точки входа `RailUnit` и механизм `traceExamined/stopTrace/examined(Rate)/reconcile` нужны для точного учёта при переопределении `RailUnit` в тестах TASK-007 ([Task007SequentialStrategyTest.java:268–285,426–435,495–517](../../src/test/java/com/sba/routeengine/search/Task007SequentialStrategyTest.java#L268), [SocSearchOrchestratorTest.java:214](../../src/test/java/com/sba/routeengine/search/SocSearchOrchestratorTest.java#L214)); в production-пути (`getClass() == RailUnit.class`) trace не используется. Обосновано контрактом счётчиков TASK-007 AC-004, но является основной сложностью учёта. Подтверждено. Кандидат C-06 (требует решения по контракту счётчиков). |
-| Drop Off операции | `DropOffUnit.compatibleWith` (44–51), `matching` (58–83), `compatible` (85–91) | **F-17.** В пути Sea → Rail `matching` получает список, уже отфильтрованный `compatibleWith` ([SearchOrchestrator.java:130,142](../../src/main/java/com/sba/routeengine/search/SearchOrchestrator.java#L130), `activeInline` 115–121, `sequential` 173–178), и повторно проверяет `compatible` для каждого элемента; в пути Sea → Road вход — `operationsAt` (без фильтра), поэтому проверка необходима. Повторная проверка не меняет результат и счётчики (`examined/passed` считаются одинаково), влияет только на объём работы. Подтверждено. Кандидат C-07 (низкий приоритет). |
+| Drop Off операции | `DropOffUnit.compatibleWith` (44–51), `matching` (58–83), `compatible` (85–91) | **F-17.** Повторная проверка `compatible` избыточна только в общем `merge` режимов `ACTIVE` и `ACTIVE_INLINE`: там `matching` получает список после `compatibleWith` ([SearchOrchestrator.java:129–142](../../src/main/java/com/sba/routeengine/search/SearchOrchestrator.java#L129), [DropOffUnit.java:67](../../src/main/java/com/sba/routeengine/search/DropOffUnit.java#L67)). `SEQUENTIAL` передаёт список из `atDestination` (фильтр только по месту и типу операции, [SearchOrchestrator.java:172–178](../../src/main/java/com/sba/routeengine/search/SearchOrchestrator.java#L172)), а Sea → Road — `operationsAt` без фильтра совместимости ([RoadUnit.java:45–46](../../src/main/java/com/sba/routeengine/search/RoadUnit.java#L45)); в этих двух путях проверка `compatible` необходима. Проба по сценарию Reviewer (повторена в доработке на свежих классах) с операциями 300 и 301 (одинаковые место стыка и период, разные стороны) дала вход `matching` `[300]` для `ACTIVE`/`ACTIVE_INLINE` и `[300, 301]` для `SEQUENTIAL`; все три режима вернули `{300}`. Удаление проверки из общего `matching` допустило бы 301 в `SEQUENTIAL`. Избыточна только работа в двух активных режимах; при корректном ограничении результат и счётчики не меняются. Подтверждено. Кандидат C-07 (низкий приоритет). |
 | Диагностика | `SearchDiagnostics` ([SearchDiagnostics.java:18–27,33–51,79–94](../../src/main/java/com/sba/routeengine/search/SearchDiagnostics.java#L18)); вызовы `timed` в горячем пути | **F-18.** `Collector current` — process-wide `volatile`, `use()` без синхронизации: корректно только для одного активного диагностируемого запроса в процессе. В сериях latency/throughput диагностика выключена (в измеряемых `run.json` нет этапов, `Task008Benchmark` строка 52), в диагностических процессах — по одному запросу (6 журналов). Подтверждено (код + журналы). Ограничение для TASK-011, не дефект TASK-008. |
-| Диагностика в горячем пути | `SearchOrchestrator.merge` (129,138,141), `activeInline` (116–119), `sequential` (159,169,172,177), `SocSearchOrchestrator` (32,40,42,45), `JointSearchOrchestrator` (49,59,69,78,87,89,91) | **F-19.** `timed(stage, Supplier)` создаёт лямбду/Supplier на каждый корень/пару даже при выключенной диагностике. Влияние на задержку/аллокации отдельно не измерено: все три режима включают эти вызовы. Гипотеза, требуется измерение (кандидат C-08). |
-| Пул потоков на запрос | `SearchOrchestrator.active` ([SearchOrchestrator.java:72](../../src/main/java/com/sba/routeengine/search/SearchOrchestrator.java#L72)) | **F-20.** `Executors.newVirtualThreadPerTaskExecutor()` создаётся на каждый запрос; пул не переиспользуется между запросами. Входит в измеренный эффект `ACTIVE` vs `ACTIVE_INLINE` (архив TASK-008). Отдельного вклада нет; кандидат C-09 (требует протокола TASK-008). |
+| Диагностика в горячем пути | `SearchOrchestrator.merge` (129,138,141), `activeInline` (116–119), `sequential` (159,169,172,177), `SocSearchOrchestrator` (32,40,42,45), `JointSearchOrchestrator` (49,59,69,78,87,89,91) | **F-19.** `timed(stage, Supplier)` получает `Supplier` на каждый корень/пару даже при выключенной диагностике. `javap -c -p` подтверждает `invokedynamic`/`invokestatic SearchDiagnostics.timed` в горячем пути. Создаётся ли отдельная аллокация после JIT, не доказано; влияние на задержку/аллокации отдельно не измерено, все три режима включают эти вызовы. Гипотеза, требуется измерение (кандидат C-08). |
+| Пул потоков на запрос | `SearchOrchestrator.active` ([SearchOrchestrator.java:72](../../src/main/java/com/sba/routeengine/search/SearchOrchestrator.java#L72)) | **F-20.** `Executors.newVirtualThreadPerTaskExecutor()` создаётся на каждый запрос; пул не переиспользуется между запросами. Разница `ACTIVE` и `ACTIVE_INLINE` в архиве TASK-008 охватывает весь переход между способами запуска ветвей, а не только жизненный цикл executor; отдельного вклада нет. Кандидат C-09 (требует протокола TASK-008). |
 | Модели и контракты | `Candidate`, `SocResult`, `RouteCandidate`; фабрики и ключи | **F-21.** Три модели — разные принятые публичные контракты TASK-002/003/004, не дублирование. Дублируются только тривиальные `min/max` (7 копий: `Candidate`, `RailUnit`, `DropOffUnit`, `RentUnit`, `RoadUnit`, `RouteCandidate`, `SocResult`) и MD5-утилита размещена в `Candidate`. Подтверждено. Кандидат C-05 (мелкий). |
-| Предикаты и преобразования | `Rate`, `RateSet`, `RateCsvLoader`, `RouteCandidate` | **F-22.** Предикаты SQL-путей сосредоточены в PU, преобразования мест — в `RouteCandidate`/`Candidate`; дублирования бизнес-логики между ветвями, кроме F-14/F-15, не найдено. Различие Rail/Road по месту 58 и NAK обосновано разными SQL-предикатами (BR-02/BR-04, ALT-02). Подтверждено. |
+| Предикаты и преобразования | `Rate`, `RateSet`, `RateCsvLoader`, `RouteCandidate` | **F-22.** Предикаты SQL-путей сосредоточены в PU, преобразования мест — в `RouteCandidate`/`Candidate`; дублирования бизнес-логики между ветвями, кроме F-14/F-15, не найдено. Правило NAK совпадает в Rail и Road, как требует ALT-02/BR-04. Различие Rail/Road относится к сравнению фрахтователя: исключение места 58 есть только в Rail ([RailUnit.java:16,120–128](../../src/main/java/com/sba/routeengine/search/RailUnit.java#L16), [RoadUnit.java:83–88](../../src/main/java/com/sba/routeengine/search/RoadUnit.java#L83)) и обосновано разными SQL-предикатами (BR-02, ALT-02). Подтверждено. |
 | Тестовые компараторы | `Task007ReferenceComparisonTest.differences/compareFields/byKey` (371–444) и `Task008Equivalence` ([Task008Equivalence.java:23–161](../../src/test/java/com/sba/routeengine/search/Task008Equivalence.java#L23)) | **F-23.** `Task008Equivalence` почти дословно повторяет сравнение TASK-007 (добавлены `counterDifferences` и `requireSame`). Подтверждено. Кандидат C-03. |
 | Структурная сверка TASK-006 | `Task006PublicRatesTest` и `Task008ReferenceStructure` ([Task008ReferenceStructure.java:36–120](../../src/test/java/com/sba/routeengine/search/Task008ReferenceStructure.java#L36)) | **F-24.** Две независимые реализации ожиданий и сравнения по сохранённым JSON/дереву (253 ключа, 735 деталей, проекции, `operationPlace`); `Task008ReferenceStructure` создана по замечанию ревью TASK-008 и не переиспользует `Task006PublicRatesTest`. Ожидания обеих строятся из JSON/дерева/CSV, а не из production-кода. Подтверждено. Кандидат C-04 (тестовый код, с оговоркой). |
 | Намеренная независимость | `RateCsvLoader` vs `Task004Csv`; `verification.Comparator` vs RouteCandidate-компараторы | **F-25.** Разные контракты и намеренно независимые реализации (независимый CSV-парсер TASK-004; JSON-компаратор TASK-001). Не избыточность. Подтверждено. |
@@ -121,7 +131,7 @@
 | Сравнение мультимножеств | `Task007ReferenceComparisonTest`, `Task008Equivalence`, `Task008ReferenceStructure`, `Task006PublicRatesTest` | **F-28.** Сравнение до фильтров по ключу, полям и кратности; 330/253/77, 735 деталей, 145/96, проекции, счётчики. Независимый прогон подтвердил значения (system-out, §1). Подтверждено. |
 | Область эталона SQL | JSON `client_id=0` → 253, дерево 253 ключей по 1 строке, 735 деталей, 77 вне среза (включая индивидуальный ключ `4ba60002…`), дата запроса 2024-04-03 и момент построения 2024-04-05 разделены | **F-29.** Подтверждено тестами и отчётами TASK-006/007/008; отдельного расхождения не найдено. |
 | Счётчики и диагностические этапы | `SearchCounters` (9 полей × 5 топологий), `SearchDiagnostics` (этапы Sea, Rail, Road, 952/519, Drop Off, Rent, Merge, `parallel.wall`) | **F-30.** Счётчики совпали с таблицей TASK-007 (system-out: 139/0/139, 121/0/121, 59/1/58, 10/2; `rootsPassed` 122/28/122; continuations 700806/139, 452256/121, 153522/59). В архиве 6 диагностических журналов (по одному на сценарий × режим), в измеряемых журналах этапов нет. Подтверждено. |
-| Архив и артефакты | `summary.json`, `environment.json`, `run.json`, `diagnostics` | **F-31.** 45 журналов замеров (36 итоговых + 9 первичных), 6 диагностических, 6 smoke; `excluded=[]`, `problems=[]`; итоговые окна 30 с и 60 с (`joint-c1`); `minSamples=1000`; 15 с прогрев; одинаковые JVM-аргументы; `sourceTreeSha256` пересчитан и совпал (§1). Подтверждено. |
+| Архив и артефакты | `summary.json`, `environment.json`, `run.json`, `diagnostics` | **F-31.** По записи первоначального аудита: 45 журналов замеров (36 итоговых + 9 первичных), 6 диагностических, 6 smoke; `excluded=[]`, `problems=[]`; итоговые окна 30 с и 60 с (`joint-c1`); `minSamples=1000`; 15 с прогрев; одинаковые JVM-аргументы. `sourceTreeSha256` пересчитан по Git и совпал (§1). Повторная инвентаризация архива в доработке невозможна (CR-1). |
 | Влияние на задержку/память | Замеры TASK-008 | **F-32.** Измерения относятся к одному снимку, запросу 2 → 72, оборудованию 8, машине i5-1135G7 (8 CPU), G1 1 ГиБ, без сброса страничного кэша. Ни одно из наблюдений F-07…F-09, F-17, F-19, F-20 не имеет отдельного измерения вклада; заявлять эффект на задержку/память по ним нельзя. Подтверждено как ограничение. |
 
 ## 4. Кандидаты на упрощение для TASK-010 (AC-004)
@@ -176,7 +186,7 @@
 - **Инварианты:** те же значения нормализации и ключей (MD5); те же 330/253/735.
 - **Риск:** низкий — механическая замена вызовов; тесты используют `SeaUnit.normalized`/`Candidate.keyFor` (нужно сохранить или обновить вызовы в тестах, baseline-тесты не ослабляются).
 - **Минимальный регрессионный прогон:** полный 228.
-- **Критерий результата:** в нормализованном графе нет рёбер PU → `SeaUnit` и `RouteCandidate`/`SocResult` → `Candidate` по утилитам; тесты проходят.
+- **Критерий результата:** в нормализованном графе нет рёбер PU → `SeaUnit` и `RouteCandidate`/`SocResult` → `Candidate` по утилитам; тесты проходят. Эффект оценивается фактическим сокращением кода и связей, а не задержкой.
 
 ### C-06. Упрощение перегрузок `RailUnit` и trace-механизма счётчиков (F-16)
 
@@ -188,15 +198,15 @@
 - **Минимальный регрессионный прогон:** полный 228, отдельно `Task007*Test` (26), `Task008EquivalenceTest`.
 - **Критерий результата:** сокращение кода без изменения счётчиков и результатов; либо решение владельца о пересмотре контракта счётчиков (тогда — новый SDD).
 
-### C-07. Убрать повторную проверку `compatible` в пути Sea → Rail (F-17)
+### C-07. Убрать повторную проверку `compatible` только в общем пути ACTIVE/ACTIVE_INLINE (F-17)
 
-- **Участок:** `DropOffUnit.matching` и вызовы из `SearchOrchestrator` (`merge`, `activeInline`, `sequential`).
-- **Причина:** `matching` повторно проверяет `compatible`, хотя в Sea → Rail список уже отфильтрован `compatibleWith`; в Sea → Road проверка нужна.
-- **Контракт:** TASK-002 M-05, TASK-004 ALT-03, счётчики TASK-007 (повторный просмотр учитывается по контракту).
-- **Инварианты:** результат и счётчики `operationsExamined/Passed` не меняются (проверка не влияет на счётчики); 330/253/735.
-- **Риск:** низкий/средний — нужно не изменить счётчики и сохранить проверку для Road.
-- **Минимальный регрессионный прогон:** полный 228 + `Task007ReferenceComparisonTest` (счётчики операций).
-- **Критерий результата:** в Sea → Rail `compatible` не проверяется повторно, Road-путь сохраняет проверку, счётчики и результаты совпадают.
+- **Участок:** `SearchOrchestrator.merge` (общий для `ACTIVE` и `ACTIVE_INLINE`) и `DropOffUnit.matching`.
+- **Причина:** в `merge` список уже отфильтрован `compatibleWith`; `matching` повторно проверяет `compatible`. В `SEQUENTIAL` вход — `atDestination`, в Sea → Road — `operationsAt`; оба списка не отфильтрованы по совместимости, поэтому там проверка необходима.
+- **Контракт:** TASK-002 M-05, TASK-004 ALT-03, контракт счётчиков TASK-007: повторный просмотр ставки в другом вызове этапа учитывается повторно.
+- **Инварианты:** результат, ошибки и `operationsExamined/Passed` не меняются; второй проход `matching` по подготовленному списку сохраняется и учитывается по принятой единице, пропускается только повторный предикат `compatible`; `SEQUENTIAL` и Sea → Road сохраняют проверку; 330/253/735 без изменений.
+- **Риск:** средний — нельзя отключать проверку в общем `matching` для `SEQUENTIAL`/Road; нужна отдельная точка входа или явный признак подготовленного списка.
+- **Минимальный регрессионный прогон:** полный 228 + `DropOffUnitTest`, `SearchOrchestratorTest`, `RoadUnitTest`, `Task007SequentialStrategyTest`, `Task007ReferenceComparisonTest`, `Task008EquivalenceTest`, `Task008ActiveInlineTest`; сравнить полный результат и счётчики по каждому режиму; проверить передачу ошибок.
+- **Критерий результата:** в `ACTIVE`/`ACTIVE_INLINE` повторный `compatible` не выполняется; `SEQUENTIAL` и Road сохраняют проверку; результаты, счётчики и ошибки совпадают.
 
 ### C-08. Убрать создание Supplier в горячем пути при выключенной диагностике (F-19)
 
@@ -214,7 +224,7 @@
 - **Причина:** `Executors.newVirtualThreadPerTaskExecutor()` создаётся на каждый запрос.
 - **Контракт:** TASK-002 (параллельные ветви, передача ошибок), TASK-008 (замеры).
 - **Инварианты:** те же результаты/счётчики, передача ошибок, закрытие ресурсов.
-- **Риск:** средний/высокий — жизненный цикл executor, поведение при ошибках; выигрыш не измерен (разница ACTIVE и ACTIVE_INLINE в архиве в пределах разброса, см. TASK-008 review).
+- **Риск:** средний/высокий — жизненный цикл executor, поведение при ошибках. Выигрыш не измерен: диапазоны `ACTIVE` и `ACTIVE_INLINE` частично перекрываются, но p95 и throughput расходятся в `joint-c1`, а p95, p99 и throughput — в `joint-c4`. Разница охватывает весь переход между способами запуска ветвей; отдельного замера вклада executor нет.
 - **Минимальный регрессионный прогон:** полный 228 + `SearchOrchestratorTest`, `Task008ActiveInlineTest`; при заявке на ускорение — протокол TASK-008.
 - **Критерий результата:** измеренное улучшение без изменения поведения; иначе отклоняется.
 
@@ -223,10 +233,10 @@
 - **Участок:** `RateSet.of/index`, места создания наборов в композиции снимка (benchmark и тесты).
 - **Причина:** всегда строятся оба индекса; в рабочем снимке benchmark 12 из 19 индексных структур не читаются; объединённый `RateSet` 952/519 дублирует списки/индексы `direct` и `endtoend`.
 - **Контракт:** неизменность состава снимка, результатов 330/253/735 и счётчиков; фаза загрузки входит в измерения TASK-008.
-- **Инварианты:** те же данные и результаты; те же 489 605 строк; счётчики запроса не меняются.
+- **Инварианты:** те же данные и результаты; те же 489 605 строк; счётчики запроса не меняются; сохраняется проверка уникальности ID между 952 и 519 и счётчики просмотров общего бакета.
 - **Риск:** средний — сигнатура `RateSet.of` используется в 40+ местах тестов; нужно сохранить поведение (можно добавить перегрузку/фабрику, не меняя существующую).
 - **Минимальный регрессионный прогон:** полный 228; для заявления эффекта на загрузку/память — сопоставимый протокол TASK-008 (загрузка, heap, серия задержки).
-- **Критерий результата:** неиспользуемые индексы не строятся; измеренное сокращение времени загрузки/памяти при неизменных результатах и задержке запроса.
+- **Критерий результата:** неиспользуемые индексы не строятся; измеренное сокращение времени загрузки/памяти при неизменных результатах; влияние на задержку запроса проверяется отдельно и не заявляется без измерения.
 
 ### Исключённые или неподтверждённые гипотезы
 
@@ -236,84 +246,94 @@
 | Дублирование бизнес-логики между `Candidate`, `SocResult`, `RouteCandidate` | Не подтверждено: разные принятые контракты TASK-002/003/004 (F-21). |
 | `RateCsvLoader` дублирует `Task004Csv` | Намеренно независимая реализация для проверки (F-25). |
 | `JointSearchOrchestrator` не применяет `SEQUENTIAL` к SOC/Road/952/519 | Соответствует TASK-007 (F-05). |
-| `DropOffUnit.matching` повторно проверяет `compatible` | Подтверждено как избыточная работа в Sea → Rail, но результат и счётчики не меняются; в Road-пути проверка необходима; вынесено в C-07 с низким приоритетом. |
+| `DropOffUnit.matching` повторно проверяет `compatible` | Подтверждено как избыточная работа только в общем `merge` `ACTIVE`/`ACTIVE_INLINE`; в `SEQUENTIAL` и Road проверка необходима. Результат и счётчики не меняются; C-07 ограничен двумя активными режимами. |
 | Диагностика включена в сериях задержки | Не подтверждено: в измеряемых `run.json` этапов нет; диагностика — отдельные процессы (F-18, F-30). |
-| Накладные расходы диагностики в hot path | Не измерено; гипотеза C-08. |
-| Создание executor на запрос — узкое место | Не измерено; разница ACTIVE/ACTIVE_INLINE в архиве в пределах разброса; гипотеза C-09. |
+| Накладные расходы диагностики в hot path | Байткод подтверждает передачу `Supplier` в `timed`; аллокации после JIT не доказаны, влияние не измерено; гипотеза C-08. |
+| Создание executor на запрос — узкое место | Не измерено. Диапазоны `ACTIVE`/`ACTIVE_INLINE` расходятся в `joint-c1` (p95, throughput) и `joint-c4` (p95, p99, throughput), но разница охватывает весь переход между способами запуска ветвей; вклад жизненного цикла executor отдельно не измерен; гипотеза C-09. |
 | Кэширование производных результатов (Caffeine) | Не подключено и не требовалось; необходимость не подтверждена (F-26). |
 
 ## 5. Команды, exit codes и журналы (AC-005)
 
-Все команды выполнены из корня проекта с `JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5` и `PATH="$JAVA_HOME/bin:$PATH"`. Примечание: `rg` в окружении отсутствует, поэтому `rg --files` заменён на `find`, а `rg -F` — на `grep -F`.
+Все команды доработки выполнены из корня проекта с `JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5` и `PATH="$JAVA_HOME/bin:$PATH"`. `rg` в окружении отсутствует, поэтому `rg --files` заменён на `find`, `rg -F` — на `grep -F`. `specs/TASK-009/status.json` изменён workflow; `review.md` создан Reviewer, не Implementer.
 
 | Команда | Exit | Фактический результат |
 | --- | ---: | --- |
-| `python3 scripts/workflow.py check TASK-009` | 0 | `APPROVED` |
-| `python3 "$HOME/.workflow/workflow.py" check TASK-009` | 0 | `APPROVED` |
+| `python3 "$HOME/.workflow/workflow.py" check TASK-009` | 0 | `REWORK_REQUIRED` |
 | `python3 "$HOME/.workflow/workflow.py" check TASK-008` | 0 | `ACCEPTED` |
-| `python3 "$HOME/.workflow/workflow.py" submit TASK-009` | 1 | `Commit or resolve working tree changes first`: рабочие изменения (`M specs/TASK-009/status.json` от `approve`, `?? specs/TASK-009/implementation.md`) не закоммичены. Статус остался `APPROVED`; коммит выполняет человек (Implementer не изменяет историю/индекс Git) |
 | `javac -version`; `jdeps --version` | 0 / 0 | `javac 21.0.5`; `21.0.5` |
-| `git rev-parse HEAD`; `git rev-parse 920200b…`; `git rev-parse 920200b…:src/main/java`; `git rev-parse 920200b…:src` | 0 | `30d9bcef…`; `920200b…`; `119b871b…`; `607319289a…` |
-| `git merge-base --is-ancestor 920200b… HEAD` | 0 | кандидат — предок HEAD |
-| `git diff --stat 920200b… HEAD -- src build.gradle settings.gradle` | 0 | пусто (рабочий код идентичен кандидату) |
-| `git status --porcelain` | 0 | только ` M specs/TASK-009/status.json` (изменён workflow) |
-| `git diff --name-status 30d9bcef… 920200b…` | 0 | `M specs/TASK-008/review.md`, `M specs/TASK-008/status.json`, `D specs/TASK-009/{plan,spec,status,tasks}.md` (base TASK-009 — коммит после принятия TASK-008; код в диапазон не входит) |
-| `git diff --check`; `git diff --check 30d9bcef… 920200b…` | 0 / 0 | пробельных ошибок нет |
-| `git archive 920200b… -- src/main/java \| tar -x -C /tmp/sba-task009.yHXzPw` | 0 | 26 файлов |
+| `git rev-parse HEAD`; `git rev-parse 30d9bce…`; `git rev-parse 920200b…`; `git rev-parse 3be349a…` | 0 | `3be349a…`; `30d9bce…`; `920200b…`; `3be349a…` |
+| `git rev-parse 920200b…:src/main/java`; `920200b:src`; `3be349a:src`; `HEAD:src` | 0 | `119b871b…`; `607319289a…`; `607319289a…`; `607319289a…` |
+| `git merge-base --is-ancestor 920200b… HEAD` | 0 | кандидат аудита — предок зарегистрированного кандидата |
+| `git diff --exit-code 920200b… 3be349a… -- src build.gradle settings.gradle gradle gradlew gradlew.bat reference` | 0 | код, тесты и сборка совпадают с принятым baseline |
+| `git diff --name-status 30d9bce… 3be349a…` | 0 | `A specs/TASK-009/implementation.md`, `M specs/TASK-009/status.json` — фактическая поставка TASK-009 |
+| `git diff --name-status 30d9bce… 920200b…` | 0 | `M specs/TASK-008/review.md`, `M specs/TASK-008/status.json`, `D specs/TASK-009/{plan,spec,status,tasks}.md` — обратное сравнение с принятым TASK-008, не поставка TASK-009 |
+| `git diff --check`; `git diff --check 30d9bce… 3be349a…`; `git diff --check 30d9bce… 920200b…` | 0 / 0 / 0 | пробельных ошибок нет |
+| `git status --porcelain` | 0 | ` M specs/TASK-009/status.json`, `?? specs/TASK-009/review.md` (до создания этого отчёта и CR) |
+| `ls -l /tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` | 1 | файл отсутствует (CR-1) |
+| `find /tmp /var/tmp /home/maxim -type f -name 'TASK-008-review3-evidence.zip'`; `find / -xdev -type f -name …` | 0 / 0 | совпадений нет |
+| `find /home /tmp /var/tmp -type f \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.tgz' \) -size +1M -print0 \| xargs -0 -n1 -P4 sha256sum \| grep edb70e49…` | grep 1 | `NO_MATCH_BY_SHA`; проверено 384 архива, совпадения нет (CR-1) |
+| `git archive 920200b… -- src/main/java \| tar -x -C /tmp/sba-task009.rework.vruEFY` | 0 | 26 файлов |
 | `find … -name '*.java' -print0 \| xargs -0 javac --release 21 -d …/classes` | 0 | классы собраны (26 файлов + вложенные) |
 | `jdeps -verbose:class -filter:none …/classes > …/jdeps.txt` | 0 | 596 строк, SHA-256 `cbe4a513…` |
 | `awk … project-edges.txt` | 0 | 125 рёбер, SHA-256 `2579b1fe…` |
 | `grep -F 'com.sba.routeengine.search.RoadUnit -> com.sba.routeengine.search.DropOffUnit' project-edges.txt` | 0 | контрольная связь найдена |
-| Повторная сборка в `/tmp/sba-task009.repro.rqH4CT` + `diff -u` графов | 0 / 0 | `project-edges.txt` и `jdeps.txt` идентичны |
+| Нормализация вложенных классов (Python) + `sha256sum` | 0 | 91 ребро, SHA-256 `d0b6cc35…` |
 | Tarjan по графам (Python) | 0 | SCC > 1: нет; сырой граф — только вложенные классы |
-| `sha256sum /tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` | 0 | `edb70e49…` (совпал с review.md) |
-| Пересчёт `sourceTreeSha256` по 39 файлам кандидата (Python) | 0 | `095a0a1b…` совпал с архивом; 0 расхождений по файлам |
-| Инвентаризация архива (Python: summary/attempts/diagnostics/smoke) | 0 | 45/6/6 журналов; `excluded=[]`, `problems=[]` |
-| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 53s`; 31 набор, 228 тестов, 0 отказов/ошибок/пропусков |
+| Повторная сборка в `/tmp/sba-task009.rework2.XjnS3r` + `diff -u` графов | 0 / 0 | `project-edges.txt` и `jdeps.txt` идентичны |
+| `diff -u /tmp/sba-task009.review.FhTvlO/jdeps.txt …/jdeps.txt` | 0 | независимый граф Reviewer совпал побайтно |
+| `javap -c -p -classpath …/classes com.sba.routeengine.search.SearchOrchestrator` | 0 | `Supplier` и `SearchDiagnostics.timed` подтверждены в горячем пути |
+| `javac --release 21 -cp …/classes -d …/probe <DropOffAudit + SearchFixture>`; `java -ea -cp … com.sba.routeengine.search.DropOffAudit` | 0 / 0 | `ACTIVE`/`ACTIVE_INLINE` input `[300]`, `SEQUENTIAL` input `[300, 301]`, результат всех трёх `{300}` |
+| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 58s`; 31 набор, 228 тестов, 0 отказов/ошибок/пропусков |
 | Разбор JUnit XML и system-out (`Task006PublicRatesTest`, `Task007ReferenceComparisonTest`) | 0 | 253/735/330/77/107/96/38/10/2, проекции, счётчики TASK-007 |
+| Пересчёт `sourceTreeSha256` по 39 файлам кандидата (Python по Git-объектам) | 0 | `095a0a1b…`; 39 файлов, расхождений нет |
 | `grep`/`sed` по исходникам кандидата (места находок F-01…F-32) | 0 | подтверждение мест и строк |
 
-**Расположение журналов и артефактов:**
+**Расположение журналов и артефактов доработки:**
 
-- `/tmp/sba-task009.yHXzPw/jdeps.txt` — сырой вывод `jdeps` (SHA-256 `cbe4a5135f149cd10ef9add5def75eae4c26c95463aae59ef8f6b780a769e37d`).
-- `/tmp/sba-task009.yHXzPw/project-edges.txt` — внутрипроектные рёбра (SHA-256 `2579b1fe1bd9260917414d42bf16f5c018a7d1748c2ff41b313a1aeb53791ace`).
-- `/tmp/sba-task009.yHXzPw/project-edges-normalized.txt` — нормализованный граф уровня классов, **хеш нормализованного графа** (SHA-256 `d0b6cc35ac4ff67204fcfd83684a306cbfc2938487e890b83dc84b8dc5ec4a7a`, 91 ребро).
-- `/tmp/sba-task009.yHXzPw/classes` и `/tmp/sba-task009.yHXzPw/src` — скомпилированные классы и извлечённые исходники кандидата.
-- `/tmp/sba-task009.repro.rqH4CT` — повторная независимая сборка графа.
-- Архив TASK-008: `/tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` (SHA-256 `edb70e49…`).
+- `/tmp/sba-task009.rework.vruEFY/jdeps.txt` — сырой вывод `jdeps` (SHA-256 `cbe4a5135f149cd10ef9add5def75eae4c26c95463aae59ef8f6b780a769e37d`).
+- `/tmp/sba-task009.rework.vruEFY/project-edges.txt` — внутрипроектные рёбра (SHA-256 `2579b1fe1bd9260917414d42bf16f5c018a7d1748c2ff41b313a1aeb53791ace`).
+- `/tmp/sba-task009.rework.vruEFY/project-edges-normalized.txt` — нормализованный граф уровня классов, **хеш нормализованного графа** (SHA-256 `d0b6cc35ac4ff67204fcfd83684a306cbfc2938487e890b83dc84b8dc5ec4a7a`, 91 ребро).
+- `/tmp/sba-task009.rework.vruEFY/classes` и `/tmp/sba-task009.rework.vruEFY/src` — скомпилированные классы и извлечённые исходники кандидата; `normalize.py`, `scc.py`, `scc.log` — скрипты и журнал проверки.
+- `/tmp/sba-task009.rework.vruEFY/dropoff-audit.log` — вывод пробы Drop Off; `/tmp/sba-task009.rework.vruEFY/search-orchestrator-bytecode.txt` — `javap` (SHA-256 `d04e903f…`).
+- `/tmp/sba-task009.rework2.XjnS3r` — повторная независимая сборка графа; `jdeps.diff` и `edges.diff` пусты.
+- `/tmp/sba-task009.review.FhTvlO` — артефакты независимого ревью (`jdeps.txt`, `project-edges-normalized.txt`, `scc.log`, `DropOffAudit.java`, `dropoff-audit.log`); сохранены и использованы для сверки.
+- `/home/maxim/Documents/Docs/miSources/java/sba-route-engine/build/test-results/test` — JUnit XML свежего прогона.
+- Архив TASK-008: `/tmp/sba-task008-review3.QJjGTS/TASK-008-review3-evidence.zip` записан в принятом ревью, но на момент доработки отсутствует (CR-1). Каталоги первой попытки `/tmp/sba-task009.yHXzPw` и `/tmp/sba-task009.repro.rqH4CT` также очищены.
 
-Во время аудита изменены только `specs/TASK-009/implementation.md` и артефакты в `/tmp/sba-task009.*` (плюс игнорируемые Git каталоги `build/` и `.gradle/` после тестового прогона). `specs/TASK-009/status.json` изменён workflow, не Implementer.
+Во время доработки изменены только `specs/TASK-009/implementation.md`, `specs/TASK-009/change-request.md` и артефакты в `/tmp/sba-task009.*` (плюс игнорируемые Git каталоги `build/` и `.gradle/` после тестового прогона). `specs/TASK-009/status.json` изменён workflow, `review.md` — Reviewer.
 
 ## 6. Результаты по критериям приёмки
 
 | AC | Результат | Доказательство |
 | --- | --- | --- |
-| AC-001 | Выполнено | `APPROVED`/`ACCEPTED`; кандидат `920200b…`; дерево `119b871b…`; `sourceTreeSha256` `095a0a1b…` пересчитан и совпал; архив `edb70e49…`; 228 тестов (независимый прогон, JUnit XML); 36 итоговых запусков (45 журналов − 9 первичных); область измерений (2 → 72, unit 8, снимок 8 CSV, i5-1135G7, 8 CPU, G1 1 ГиБ); 253 общих маршрута в потоке 330 (system-out Task006/Task007). |
-| AC-002 | Выполнено | `javac`/`jdeps` повторены дважды, граф совпал побайтно; нормализованный граф и его хеш `d0b6cc35…`; контрольная связь `RoadUnit` → `DropOffUnit` найдена и подтверждена в исходнике ([RoadUnit.java:45–46](../../src/main/java/com/sba/routeengine/search/RoadUnit.java#L45)); циклы перепроверены (SCC > 1 нет); переходы между владельцами разобраны по классам (§2). |
-| AC-003 | Выполнено | Матрица по всем четырём областям спецификации (§3.1–3.4); для каждой находки F-01…F-32 указаны код, контракт, влияние, статус и способ перепроверки; области без находок (совместный доступ, граница эталонов, кэширование) содержат перечень проверенных входов и связей. |
-| AC-004 | Выполнено | Кандидаты C-01…C-10 с участком, причиной, контрактом, инвариантами, риском, минимальным регрессионным прогоном и критерием; для предложений с заявкой на ускорение указана необходимость протокола TASK-008; исключённые/неподтверждённые гипотезы перечислены отдельно (§4). |
-| AC-005 | Выполнено | Команды, exit codes, рабочая ревизия и `git diff --name-status base candidate` зафиксированы (§5); хеш нормализованного графа и расположение журналов указаны; изменены только разрешённые документы задачи и `/tmp/sba-task009.*`. |
+| AC-001 | Частично подтверждено; блокировано CR-1 | TASK-008 `ACCEPTED`; кандидат `920200b…`; дерево `src/main/java` `119b871b…`; `sourceTreeSha256` `095a0a1b…` пересчитан по Git и совпал; 228 тестов (свежий прогон, JUnit XML); 253/735 в потоке 330 (свежий system-out); 36 итоговых запусков и область измерений — по опубликованному принятому ревью TASK-008. Сумма ZIP `edb70e49…` и состав сырых журналов не перепроверены: архив отсутствует (CR-1). |
+| AC-002 | Выполнено | `javac`/`jdeps` повторены дважды, граф совпал побайтно и с независимым ревью; нормализованный граф и его хеш `d0b6cc35…`; контрольная связь `RoadUnit` → `DropOffUnit` найдена и подтверждена в исходнике ([RoadUnit.java:45–46](../../src/main/java/com/sba/routeengine/search/RoadUnit.java#L45)); циклы перепроверены (SCC > 1 нет); переходы между владельцами разобраны по классам (§2). |
+| AC-003 | Выполнено, кроме архивной инвентаризации | Матрица по всем четырём областям спецификации (§3.1–3.4); для каждой находки F-01…F-32 указаны код, контракт, влияние, статус и способ перепроверки; формулировка F-17 исправлена и подтверждена пробой; F-08/F-19/F-20 согласованы с §8; области без находок содержат перечень проверенных входов и связей. Сверка сырых журналов и диагностики с ZIP невозможна (CR-1). |
+| AC-004 | Выполнено | Кандидаты C-01…C-10 с участком, причиной, контрактом, инвариантами, риском, минимальным регрессионным прогоном и критерием; C-07 ограничен активными режимами с сохранением проверки в `SEQUENTIAL`/Road и единицы учёта; C-09 отражает разошедшиеся диапазоны и неизмеренный вклад executor; для заявок на ускорение указан протокол TASK-008; исключённые/неподтверждённые гипотезы перечислены отдельно (§4). |
+| AC-005 | Частично; блокировано CR-1 | Повторены `javac`/`jdeps`, офлайн-тесты, хеш графа; рабочая ревизия и фактическая поставка `git diff --name-status 30d9bce… 3be349a…` (`A implementation.md`, `M status.json`) зафиксированы (§5); пути артефактов указаны. Архив TASK-008 по записанному пути отсутствует, поэтому его сумма/журналы не проверены (CR-1). |
 
 ## 7. Отклонения от плана
 
 1. `rg` недоступен в окружении: `rg --files` заменён на `find … -name '*.java'`, `rg -F` — на `grep -F`. На результат не влияет.
 2. Дополнительно к плану выполнен `./gradlew --offline test --rerun-tasks` для независимого подтверждения 228 тестов (AC-001) и создан нормализованный граф `project-edges-normalized.txt` (AC-002, AC-005). Артефакты сборки — в игнорируемых `build/` и `.gradle/`.
 3. Дополнительно выполнен независимый пересчёт `sourceTreeSha256` архива по Git-объектам кандидата (привязка архива к ревизии).
-4. Длительный benchmark TASK-008 не перезапускался: по плану сверка принятых измерений выполняется по архиву. Значения задержки/памяти не пересчитывались.
-5. `git diff --name-status 30d9bcef… 920200b…` показывает удаление `specs/TASK-009/*`, потому что base TASK-009 — коммит после принятия TASK-008; поставка кода TASK-008 в этот диапазон не входит, а `git diff --stat 920200b HEAD -- src build.gradle` пуст.
+4. Длительный benchmark TASK-008 не перезапускался: по плану сверка принятых измерений выполняется по архиву. Архив на момент доработки отсутствует, поэтому значения задержки/памяти не пересчитывались, а сумма ZIP и сырые журналы не проверены (CR-1).
+5. Исправлена пара ревизий: поставка TASK-009 — `git diff --name-status 30d9bcef… 3be349a…` (`A specs/TASK-009/implementation.md`, `M specs/TASK-009/status.json`); `git diff --name-status 30d9bcef… 920200b…` — обратное сравнение с принятым TASK-008, где TASK-009 ещё не существовал. Обе роли зафиксированы в §5.
+6. Артефакты первой попытки в `/tmp` очищены; граф, проба и тесты повторно выполнены в `/tmp/sba-task009.rework.vruEFY`, `/tmp/sba-task009.rework2.XjnS3r` и `build/test-results/test`.
 
 ## 8. Известные ограничения
 
+- Архив TASK-008 по записанному пути отсутствует (CR-1): сумма ZIP, состав сырых запусков и журналы диагностики в доработке не перепроверены. 36 итоговых запусков и область измерений принимаются по опубликованному принятому ревью TASK-008; Git-хеш исходников и свежие тесты подтверждают код и результаты, но не заменяют архив.
 - Аудит статический, офлайн, на одном кандидате; поведение под нагрузкой и рефлексия не проверялись. Внешний JVM Deslop не применялся (отсутствует в утверждённом `tools.lock.json`).
-- Влияние находок F-07, F-08, F-09, F-17, F-19, F-20 на задержку или память отдельно не измерено; допустимы только утверждения о наблюдаемой работе кода и о том, что соответствующие структуры входят в измеренную фазу загрузки/запросы TASK-008. Для любых заявок на ускорение нужен сопоставимый протокол TASK-008.
-- `sourceTreeSha256` архива покрывает 39 файлов и не включает `Task004Csv`, `verification.JsonUtil`, `SearchFixture` и Jackson; полная идентификация достигается связкой `gitHead` + `gitDiffSha256` + `workingTreeDirty` (в архиве единственный изменённый файл — `specs/TASK-008/status.json`). Воспроизвести `gitDiffSha256=bf18b667…` без сохранённого dirty-содержимого нельзя; на код это не влияет.
+- Влияние находок F-07, F-08, F-09, F-17, F-19, F-20 на задержку или память отдельно не измерено; допустимы только утверждения о наблюдаемой работе кода и о том, что соответствующие структуры входят в измеренную фазу загрузки/запросы TASK-008. Для F-19 байткод подтверждает передачу `Supplier`, но аллокации после JIT остаются гипотезой. Для F-08 удаление неиспользуемых индексов относится к фазе загрузки; влияние на задержку запроса не проверено. Для F-20 разница `ACTIVE`/`ACTIVE_INLINE` охватывает весь переход между способами запуска ветвей, а вклад executor отдельно не измерен. Для любых заявок на ускорение нужен сопоставимый протокол TASK-008.
+- `sourceTreeSha256` покрывает 39 файлов и не включает `Task004Csv`, `verification.JsonUtil`, `SearchFixture` и Jackson; полная идентификация в принятом ревью достигается связкой `gitHead` + `gitDiffSha256` + `workingTreeDirty` (единственный изменённый файл — `specs/TASK-008/status.json`). Воспроизвести `gitDiffSha256=bf18b667…` без сохранённого dirty-содержимого нельзя; на код это не влияет.
 - `SearchDiagnostics` корректен только для одного диагностируемого запроса на процесс; для многопоточного runtime (TASK-011) это ограничение.
 - Границы владения 259, 996, 519 и размещение 952 остаются открытыми по `ARCHITECTURE.md`; аудит их не решает.
 
 ## 9. Нерешённые вопросы и CR
 
-- Противоречий между утверждёнными документами не выявлено; `change-request.md` не создавался.
-- Передача на ревью (`submit TASK-009`) требует чистого рабочего дерева и фиксирует `candidate = HEAD`, поэтому сначала человек коммитит `specs/TASK-009/status.json` и `specs/TASK-009/implementation.md`, затем выполняет `tk-submit TASK-009` (или `python3 "$HOME/.workflow/workflow.py" submit TASK-009`).
-- Открытые вопросы для владельца: выбор среза TASK-010 из C-01…C-10 (рекомендуемый первый набор — C-01, C-02, C-05, C-03 без изменения контрактов; C-06 — только при пересмотре контракта счётчиков; C-08/C-09/C-10 — при отдельном согласовании измерений); размещение каталога Drop Off и владельца 259/996/519/952 для TASK-011.
+- Противоречий между утверждёнными контрактами не выявлено. Открыт `change-request.md` (CR-1) из-за отсутствия архива TASK-008: точное восстановление ZIP по сумме невозможно, требуется решение человека (варианты A–D в CR).
+- Передача на ревью (`submit TASK-009`) требует чистого рабочего дерева и фиксирует `candidate = HEAD`; после решения по CR-1 и коммита документов (включая `review.md`) человек выполняет `tk-submit TASK-009` (или `python3 "$HOME/.workflow/workflow.py" submit TASK-009`). До этого статус остаётся `REWORK_REQUIRED`.
+- Открытые вопросы для владельца: решение по CR-1 (восстановить архив, принять альтернативное доказательство, разрешить новый замер или сузить аудит); выбор среза TASK-010 из C-01…C-10 (рекомендуемый первый набор — C-01, C-02, C-05, C-03 без изменения контрактов; C-06 — только при пересмотре контракта счётчиков; C-08/C-09/C-10 — при отдельном согласовании измерений); размещение каталога Drop Off и владельца 259/996/519/952 для TASK-011.
 
-**Итог:** `COMPLETED` — аудит выполнен, отчёт и доказательства подготовлены для независимого ревью.
+**Итог:** `CHANGE_REQUESTED` — замечания 2–4 исправлены, замечание 1 (архив) заблокировано CR-1; отчёт и доказательства подготовлены для решения человека и повторного ревью.
