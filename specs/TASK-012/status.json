@@ -1,5 +1,11 @@
 {
   "task": "TASK-012",
-  "status": "DRAFT",
-  "attempt": 0
+  "status": "APPROVED",
+  "attempt": 0,
+  "base": "2ebf1a9b087653da9f8ffd66356d5aeed3b5b748",
+  "hashes": {
+    "spec.md": "8bea5a40e5f14792d944e4bd419a013701254771f81c89289eaf51e623e54c3a",
+    "plan.md": "ef4b0ab7704bed9f2ae5b92355bf48484f13f5d5ed38c33e3208f61c19520990",
+    "tasks.md": "db7212daa7149269f5549aad1d8f3102379fc6dda9452bce42cb3e18bcc1aed0"
+  }
 }

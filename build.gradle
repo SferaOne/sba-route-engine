@@ -25,7 +25,12 @@ dependencies {
 // TASK-001 is a verification harness only: no application entry point.
 // Disable the executable jar and keep a plain library jar instead.
 tasks.named('bootJar') { enabled = false }
-tasks.named('jar') { enabled = true }
+tasks.named('jar') {
+    enabled = true
+    manifest {
+        attributes 'Main-Class': 'com.sba.routeengine.search.RouteEngineCli'
+    }
+}
 
 // TASK-008 offline benchmark. The coordinator starts one child JVM per measured repeat with the
 // agreed G1 heap arguments and writes raw records plus an aggregate under -Ptask008Output.
@@ -49,6 +54,11 @@ tasks.register('task008Benchmark', JavaExec) {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    dependsOn tasks.named('jar')
+    doFirst {
+        systemProperty 'task012.jar',
+                tasks.named('jar').get().archiveFile.get().asFile.absolutePath
+    }
 
     // A reviewer substitutes an external result file and a manifest through system properties.
     // Invocation: ./gradlew test --tests '*SubmittedResultTest*' -Dverification.actual=/tmp/mutated.json
