@@ -12,6 +12,7 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class Task012CliProcessTest {
 
@@ -184,34 +186,95 @@ class Task012CliProcessTest {
         assertTrue(result.stderr().contains("absent.properties"), result.stderr());
     }
 
+    @Test
+    void malformedPropertiesReturnsOneWithManifestContext() throws Exception {
+        Path copy = manifestCopy(properties -> {
+        });
+        Files.writeString(copy, "bad=\\uZZZZ\n", StandardCharsets.UTF_8,
+                StandardOpenOption.APPEND);
+
+        Result result = run(tempDir, "--manifest", copy.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+
+        assertEquals(1, result.exit());
+        assertEquals("", result.stdout());
+        assertTrue(result.stderr().contains(copy.toString()), result.stderr());
+        assertTrue(result.stderr().contains("Malformed"), result.stderr());
+    }
+
+    @Test
+    void absoluteRolePathReturnsOneWithPropertyName() throws Exception {
+        String absoluteDirect = rolePath("direct");
+        Path copy = manifestCopy(properties ->
+                properties.setProperty("direct.path", absoluteDirect));
+
+        Result result = run(tempDir, "--manifest", copy.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+
+        assertEquals(1, result.exit());
+        assertEquals("", result.stdout());
+        assertTrue(result.stderr().contains("direct.path"), result.stderr());
+        assertTrue(result.stderr().contains("relative"), result.stderr());
+    }
+
+    @Test
+    void stdoutWriteFailureReturnsOneAndReportsStdout() throws Exception {
+        Path full = Path.of("/dev/full");
+        assumeTrue(Files.exists(full), "/dev/full is required for the stdout failure probe");
+
+        Process process = new ProcessBuilder(javaExecutable().toString(), "-jar",
+                jar().toString(), "--manifest", MANIFEST.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8")
+                .directory(tempDir.toFile())
+                .redirectOutput(full.toFile())
+                .start();
+        process.getOutputStream().close();
+        CompletableFuture<String> stderr = CompletableFuture.supplyAsync(
+                () -> read(process.getErrorStream()));
+        assertTrue(process.waitFor(180, TimeUnit.SECONDS), "CLI process timed out");
+        String message = stderr.join();
+
+        assertEquals(1, process.exitValue(), message);
+        assertTrue(message.contains("stdout"), message);
+    }
+
     private Path manifestCopy(Consumer<Properties> mutation) throws IOException {
-        Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(MANIFEST, StandardCharsets.UTF_8)) {
-            properties.load(reader);
-        }
-        Path directory = MANIFEST.getParent();
+        Properties properties = originalManifest();
+        Path copy = tempDir.resolve("copy-" + System.nanoTime() + ".properties");
+        Path targetDirectory = copy.getParent().toAbsolutePath();
         for (String role : ROLES) {
+            Path source = MANIFEST.getParent()
+                    .resolve(properties.getProperty(role + ".path"))
+                    .normalize().toAbsolutePath();
             properties.setProperty(role + ".path",
-                    directory.resolve(properties.getProperty(role + ".path"))
-                            .normalize().toString());
+                    targetDirectory.relativize(source).toString());
         }
         mutation.accept(properties);
-        Path copy = tempDir.resolve("copy-" + System.nanoTime() + ".properties");
         try (Writer writer = Files.newBufferedWriter(copy, StandardCharsets.UTF_8)) {
             properties.store(writer, "TASK-012 test copy");
         }
         return copy;
     }
 
+    private static String rolePath(String role) throws IOException {
+        Properties properties = originalManifest();
+        return MANIFEST.getParent().resolve(properties.getProperty(role + ".path"))
+                .normalize().toAbsolutePath().toString();
+    }
+
+    private static Properties originalManifest() throws IOException {
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(MANIFEST, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        }
+        return properties;
+    }
+
     private static Result run(Path workingDirectory, String... arguments) throws Exception {
-        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Path jar = Path.of(System.getProperty("task012.jar",
-                Path.of("build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar")
-                        .toAbsolutePath().toString()));
         List<String> command = new ArrayList<>();
-        command.add(java.toString());
+        command.add(javaExecutable().toString());
         command.add("-jar");
-        command.add(jar.toString());
+        command.add(jar().toString());
         command.addAll(List.of(arguments));
 
         Process process = new ProcessBuilder(command)
@@ -224,6 +287,16 @@ class Task012CliProcessTest {
                 () -> read(process.getErrorStream()));
         assertTrue(process.waitFor(180, TimeUnit.SECONDS), "CLI process timed out");
         return new Result(process.exitValue(), stdout.join(), stderr.join());
+    }
+
+    private static Path javaExecutable() {
+        return Path.of(System.getProperty("java.home"), "bin", "java");
+    }
+
+    private static Path jar() {
+        return Path.of(System.getProperty("task012.jar",
+                Path.of("build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar")
+                        .toAbsolutePath().toString()));
     }
 
     private static String read(java.io.InputStream input) {

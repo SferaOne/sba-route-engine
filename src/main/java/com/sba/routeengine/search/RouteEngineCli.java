@@ -7,6 +7,7 @@ import java.io.PrintStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
@@ -67,6 +68,10 @@ public final class RouteEngineCli {
         }
         out.print(output);
         out.flush();
+        if (out.checkError()) {
+            err.println("stdout: cannot write the TSV result");
+            return 1;
+        }
         return 0;
     }
 
@@ -198,6 +203,9 @@ public final class RouteEngineCli {
         } catch (IOException e) {
             throw new IllegalStateException(
                     "manifest " + manifestPath + ": cannot read: " + e.getMessage(), e);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                    "manifest " + manifestPath + ": cannot parse: " + e.getMessage(), e);
         }
 
         ZonedDateTime buildMoment;
@@ -227,7 +235,19 @@ public final class RouteEngineCli {
         Path directory = manifestPath.getParent();
         for (String role : ROLES) {
             String pathText = required(manifestPath, properties, role + ".path");
-            Path path = directory.resolve(pathText).normalize();
+            Path relativePath;
+            try {
+                relativePath = Path.of(pathText);
+            } catch (InvalidPathException e) {
+                throw new IllegalStateException("manifest " + manifestPath + ": property "
+                        + role + ".path: invalid path '" + pathText + "'", e);
+            }
+            if (relativePath.isAbsolute()) {
+                throw new IllegalStateException("manifest " + manifestPath + ": property "
+                        + role + ".path: expected a path relative to the manifest directory, got '"
+                        + pathText + "'");
+            }
+            Path path = directory.resolve(relativePath).normalize();
             String sha256 = required(manifestPath, properties, role + ".sha256");
             int rows = requiredInt(manifestPath, properties, role + ".rows");
             if (rows < 0) {

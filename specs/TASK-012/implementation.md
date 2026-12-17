@@ -1,59 +1,64 @@
-# Implementation report — TASK-012
+# Implementation report — TASK-012 (rework after review attempt 1)
 
 ## Candidate changes / files
 
-Base: `2ebf1a9b087653da9f8ffd66356d5aeed3b5b748` (`HEAD`, workflow status `APPROVED`).
-Изменения находятся в рабочем дереве; коммит и `submit` выполняет человек. `status.json` изменён workflow при `approve` и Implementer не редактировался.
+Base: `2ebf1a9b087653da9f8ffd66356d5aeed3b5b748`. Кандидат попытки 1: `3219f69a6909826f2ce49cdc9137cc33fdfddb66`; ревью попытки 1 — `REWORK_REQUIRED`. Доработка находится в рабочем дереве поверх `6bb8077` (коммит `TASK-012 Rework` содержит только `review.md` и `status.json`). Коммит и `submit` выполняет человек.
 
 | Путь | Изменение |
 | --- | --- |
-| `src/main/java/com/sba/routeengine/search/RouteEngineCli.java` | Новая точка входа: разбор CLI, загрузка и проверка properties-манифеста, сборка штатного `JointSearchOrchestrator`, UTF-8 TSV, коды выхода 0/1/2 |
+| `src/main/java/com/sba/routeengine/search/RouteEngineCli.java` | Новая точка входа: разбор CLI, загрузка и проверка properties-манифеста, сборка штатного `JointSearchOrchestrator`, UTF-8 TSV, коды выхода 0/1/2. В доработке: проверка ошибки записи stdout, контекст манифеста при ошибке разбора properties, запрет абсолютного `<role>.path` |
 | `build.gradle` | `Main-Class: com.sba.routeengine.search.RouteEngineCli` в обычном JAR; `test` зависит от `jar` и получает путь к JAR через `task012.jar` |
 | `src/test/java/com/sba/routeengine/search/Task012TsvTest.java` | 6 проверок: заголовок/пустой результат, порядок полей, числовая сортировка операций, `null` и `0` внешнего пункта, разбор аргументов, код 2 |
 | `src/test/java/com/sba/routeengine/search/Task012ManifestTest.java` | 2 проверки: независимые SHA-256 и логические строки восьми ролей, параметры снимка, целостность эталона |
-| `src/test/java/com/sba/routeengine/search/Task012CliProcessTest.java` | 7 процессных проверок упакованного JAR: эталон TASK-010, пустая выдача, аргументы, испорченные SHA/строки, отсутствующая роль/манифест |
+| `src/test/java/com/sba/routeengine/search/Task012CliProcessTest.java` | 10 процессных проверок упакованного JAR: эталон TASK-010, пустая выдача, аргументы, испорченные SHA/строки, отсутствующая роль/манифест, ошибка записи stdout, ошибка разбора properties, абсолютный `<role>.path` |
 | `src/test/resources/task-012/snapshot.properties` | Манифест контрольного снимка TASK-004 (Java properties) |
 | `src/test/resources/task-012/expected.tsv` | Эталон CLI: заголовок и 330 строк, получен отдельной пробой на `ed76e66213e9932c26a73b3ae1e233d4c7ee8f09` |
 | `src/test/resources/task-012/reference.properties` | Источник, запрос, число строк и SHA-256 эталона |
 | `specs/TASK-012/implementation.md` | Этот отчёт |
 
-Новые файлы не меняют существующие поисковые классы, принятые тесты, `reference/`, зависимости, `gradle/`, `settings.gradle` и `gradlew`. Проверки защищённых путей:
+### Доработка по замечаниям ревью
 
-- `git diff --name-status HEAD -- src/main/java/com/sba/routeengine/search` → только новый untracked `RouteEngineCli.java` в `git status`; отслеживаемые файлы не изменены.
-- `git diff --name-status HEAD -- src/test/java` → пусто (изменённых принятых тестов нет; новые тесты untracked).
-- `git diff --name-status HEAD -- reference src/test/resources/task-004 src/test/resources/task-003 src/test/resources/task-002 src/test/resources/manifests gradle settings.gradle gradlew gradlew.bat` → пусто.
+1. **P1 · запись TSV.** После `print` и `flush` `RouteEngineCli.run` проверяет `out.checkError()`; при отказе приёмника пишет `stdout: cannot write the TSV result` в stderr и возвращает `1`. Добавлен сквозной тест `stdoutWriteFailureReturnsOneAndReportsStdout` с перенаправлением stdout в `/dev/full`.
+2. **P2 · разбор properties.** `Properties.load` обёрнут в `catch (IllegalArgumentException)`: диагностика теперь `manifest <путь>: cannot parse: <причина>`. Добавлен тест `malformedPropertiesReturnsOneWithManifestContext` (строка `bad=\uZZZZ` в копии манифеста).
+3. **P2 · относительный путь роли.** `<role>.path` разбирается через `Path.of`; абсолютный путь отклоняется с сообщением `manifest <путь>: property <role>.path: expected a path relative to the manifest directory, got '<путь>'`. Тест `absoluteRolePathReturnsOneWithPropertyName`; копии манифеста в процессных тестах теперь ссылаются на CSV относительными путями из временного каталога.
+
+Новые файлы не меняют существующие поисковые классы, принятые тесты, `reference/`, зависимости, `gradle/`, `settings.gradle` и `gradlew`. Защищённые пути:
+
+- `git diff --name-status HEAD -- src/main/java/com/sba/routeengine/search` → изменён только `RouteEngineCli.java` (разрешённый путь задачи); остальные классы поиска не изменены.
+- `git diff --name-status HEAD -- src/test/java` → изменён только `Task012CliProcessTest.java`; принятые тесты не изменены.
+- `git diff --name-status HEAD -- reference src/test/resources/task-004 src/test/resources/task-003 src/test/resources/task-002 src/test/resources/manifests gradle settings.gradle gradlew gradlew.bat gradle.properties` → пусто.
 - `git diff --name-status HEAD -- specs/TASK-001 specs/TASK-002 specs/TASK-003 specs/TASK-004 specs/TASK-006 specs/TASK-007 specs/TASK-008 specs/TASK-009 specs/TASK-010` → пусто.
-- `git diff --stat HEAD` → `build.gradle` (12 строк) и `specs/TASK-012/status.json` (изменён workflow, не Implementer).
+- `git status --porcelain` → `RouteEngineCli.java`, `Task012CliProcessTest.java`, `specs/TASK-012/implementation.md` (этот отчёт) и `specs/TASK-012/status.json`; последний переключён `workflow.py check` (`READY_FOR_REVIEW` → `REWORK_REQUIRED`), Implementer его не редактировал.
 - `git diff --check` → exit 0.
 
 ## Commands, exit codes, actual results
 
-Окружение: `JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5`, `PATH="$JAVA_HOME/bin:$PATH"`.
-Алиас `tk-check` в shell не использовался; выполнен предписанный `python3 "$HOME/.workflow/workflow.py"`.
-Артефакты: baseline `/tmp/sba-task012.baseline`; candidate `/tmp/sba-task012.candidate`; эталонная проба `/tmp/task012-probe` и `/tmp/sba-task012-ref`.
+Окружение: `JAVA_HOME=/home/maxim/.jdks/corretto-21.0.5`, `PATH="$JAVA_HOME/bin:$PATH"`. Алиас `tk-check` в shell не используется; выполнен `python3 "$HOME/.workflow/workflow.py"`. Артефакты: `/tmp/sba-task012.rework`, baseline-клон `/tmp/sba-task012.base-clone`.
 
 | Команда | Exit | Фактический результат |
 | --- | ---: | --- |
-| `python3 "$HOME/.workflow/workflow.py" check TASK-012` | 0 | `APPROVED` |
+| `python3 "$HOME/.workflow/workflow.py" check TASK-012` | 0 | `REWORK_REQUIRED` |
 | `python3 "$HOME/.workflow/workflow.py" check TASK-010` | 0 | `ACCEPTED` |
 | `java -version` | 0 | OpenJDK Corretto 21.0.5.11.1 LTS |
-| baseline `./gradlew --offline test --rerun-tasks` (до изменений) | 0 | 32 набора, 231 тест, 0 отказов/ошибок/пропусков |
-| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 1m 4s`; 35 наборов, 246 тестов, 0 отказов/ошибок/пропусков |
-| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task012*Test' --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 12s`; 3 набора, 15 тестов, 0 отказов/ошибок/пропусков |
-| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 1m 10s`; 35 наборов, 246 тестов, 0 отказов/ошибок/пропусков |
-| `sha256sum build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar` | 0 | `b0b6f1ffbc4cc63fd973bbcf92318a4ec45cd898ae4aeb3205ae3356d6959479` |
+| baseline: `git clone` + `git checkout 2ebf1a9`, затем `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 54s`; 32 набора, 231 тест, 0 отказов/ошибок/пропусков |
+| `./gradlew --offline clean build` | 0 | `BUILD SUCCESSFUL in 1m 3s`; 35 наборов, 249 тестов, 0 отказов/ошибок/пропусков |
+| `./gradlew --offline test --tests 'com.sba.routeengine.search.Task012*Test' --rerun-tasks` | 0 | `BUILD SUCCESSFUL`; 3 набора, 18 тестов, 0 отказов/ошибок/пропусков |
+| `./gradlew --offline test --rerun-tasks` | 0 | `BUILD SUCCESSFUL in 1m 39s`; 35 наборов, 249 тестов, 0 отказов/ошибок/пропусков |
+| `sha256sum build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar` (финальная сборка) | 0 | `f73584c43defd570268d64d915af37f8d59d041a4897a6f0f5a978201214c2fb` |
 | `unzip -p ... META-INF/MANIFEST.MF` | 0 | `Manifest-Version: 1.0`, `Main-Class: com.sba.routeengine.search.RouteEngineCli` |
-| `java -jar build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar --manifest src/test/resources/task-012/snapshot.properties --from 2 --to 72 --unit-type 8` | 0 | 331 строка (заголовок + 330), stderr 0 байт |
-| та же команда из `/tmp` с абсолютными путями к JAR и манифесту | 0 | 331 строка, stderr 0 байт; вывод побайтно совпал с запуском из корня, SHA-256 `53921a55fdba654802d4f1c12029caa2fc11fa7e07a824367e4a0a3d8c0b7dc8` |
-| `javap -classpath build/classes/java/main -public com.sba.routeengine.search.RouteEngineCli` | 0 | `public final class ...`, `public static void main(java.lang.String[])` |
+| `java -jar <abs-jar> --manifest <abs-manifest> --from 2 --to 72 --unit-type 8` из `/tmp` | 0 | 30 788 байт, stderr пуст; SHA-256 `53921a55fdba654802d4f1c12029caa2fc11fa7e07a824367e4a0a3d8c0b7dc8`; побайтно равен `expected.tsv` |
 | `git diff --check` | 0 | пробельных ошибок нет |
 
-JUnit XML: baseline 32 набора / 231 тест; candidate 35 наборов / 246 тестов, 0 отказов/ошибок/пропусков. Все 231 имя baseline присутствуют в candidate (`missing_baseline_names=[]`); добавлены 15 тестов `Task012*Test`. `system-out` всех 32 принятых наборов побайтно совпал с baseline (`system_out_diffs=[]`). Сводка: `/tmp/sba-task012.candidate/junit-summary.json`.
+JUnit XML: baseline 32 набора / 231 тест; candidate 35 наборов / 249 тестов, 0 отказов/ошибок/пропусков. Все 231 имя baseline присутствуют в candidate (`missing_baseline_names=[]`); добавлены 18 тестов `Task012*Test` (15 прежних и 3 новых). `system-out` всех 32 принятых наборов побайтно совпал (`system_out_diffs=[]`). Сводка: `/tmp/sba-task012.rework/junit-summary.json`. Проверено, что `src/main`, `reference` и `build.gradle` базы `2ebf1a9` совпадают с принятым TASK-010 `ed76e66` (`git diff --stat 2ebf1a9 ed76e66 -- src/main reference build.gradle` пуст).
+
+Примечания к методике:
+
+- Baseline воспроизведён в локальном клоне на `2ebf1a9`, потому что `git archive` без `.git` не проходит принятый `Task008EnvironmentTest` (тест читает Git-ревизию); в клоне все 231 тест проходят.
+- SHA-256 JAR зависит от временных меток записей ZIP и меняется между сборками; в отчёте зафиксирован SHA артефакта финальной команды `clean build`, на котором выполнены пробы.
 
 ### Манифест и параметры снимка
 
-Точные имена полей (Java properties, пути относительно каталога манифеста):
-`buildMoment`, `dropOffDeliveryType`, `agentChartererId`, `fullNakCharterers` (список через запятую, пустое значение допустимо), `missingColumns.clientId`, `missingColumns.isAgent`, `missingColumns.conditionId`, `referenceDirectories.complete`, для каждой роли из `direct`, `endtoend`, `car`, `sea`, `rail`, `dropoff`, `socsea`, `rent` — `<role>.path`, `<role>.sha256`, `<role>.rows`. Пример — `src/test/resources/task-012/snapshot.properties`.
+Точные имена полей (Java properties, пути относительно каталога манифеста): `buildMoment`, `dropOffDeliveryType`, `agentChartererId`, `fullNakCharterers` (список через запятую, пустое значение допустимо), `missingColumns.clientId`, `missingColumns.isAgent`, `missingColumns.conditionId`, `referenceDirectories.complete`, для каждой роли из `direct`, `endtoend`, `car`, `sea`, `rail`, `dropoff`, `socsea`, `rent` — `<role>.path`, `<role>.sha256`, `<role>.rows`.
 
 SHA-256 `snapshot.properties`: `807c0f4deba33c1825a619bdb51efb463de63b0ba576b44f2a2d1b5c55142327`.
 
@@ -77,11 +82,10 @@ SHA-256 `snapshot.properties`: `807c0f4deba33c1825a619bdb51efb463de63b0ba576b44f
 | `socsea` | 60327 | `b43fdfdd0fd2887266c8afa694a7703fd54ef23bc0cf94471d47f1a6a68e7012` |
 | `rent` | 110716 | `2ea7338fb7793c270af4dab1062db41d5d629be9f3990da19cff99b03244e88e` |
 
-### Эталон TASK-011
+### Эталон TASK-010
 
-- Источник: `ed76e66213e9932c26a73b3ae1e233d4c7ee8f09`, классы получены через `git archive ed76e662... | tar -x -C /tmp/sba-task012-ref` и `./gradlew --offline classes` (exit 0).
-- Отдельная проба `/tmp/task012-probe/src/com/sba/routeengine/search/Task012ReferenceProbe.java` не использует `RouteEngineCli`: разбирает манифест, вызывает штатный `JointSearchOrchestrator.search` на классах TASK-010 и сама печатает TSV. Команда: `javac --release 21 -cp /tmp/sba-task012-ref/build/classes/java/main -d /tmp/task012-probe/classes .../Task012ReferenceProbe.java`; `java -cp /tmp/task012-probe/classes:/tmp/sba-task012-ref/build/classes/java/main com.sba.routeengine.search.Task012ReferenceProbe "$MANIFEST_ABS" 2 72 8 > expected.tsv`. Получено 331 строка, SHA-256 `53921a55fdba654802d4f1c12029caa2fc11fa7e07a824367e4a0a3d8c0b7dc8`, разбиение топологий 58/139/121/10/2.
-- `expected.tsv` SHA-256: `53921a55fdba654802d4f1c12029caa2fc11fa7e07a824367e4a0a3d8c0b7dc8`.
+- Источник: `ed76e66213e9932c26a73b3ae1e233d4c7ee8f09`; отдельная проба на его классах, не использующая `RouteEngineCli`, печатает TSV штатным `JointSearchOrchestrator.search`.
+- `expected.tsv`: 331 строка, SHA-256 `53921a55fdba654802d4f1c12029caa2fc11fa7e07a824367e4a0a3d8c0b7dc8`; разбиение топологий 58/139/121/10/2.
 - `reference.properties` SHA-256: `e8569db78709aa20a4615fdde2ef3af35b072d8b6624ffcffac15198e1321304`.
 - Команды воспроизведения для TASK-011:
 
@@ -98,36 +102,39 @@ sha256sum /tmp/task012.tsv
 
 Из другого текущего каталога передать абсолютные пути к JAR и к `snapshot.properties`.
 
-### Отрицательные пробы
+### Отрицательные и граничные пробы (финальный JAR)
 
-Пробы выполнены тестами `Task012CliProcessTest` и отдельно на копиях манифеста в `/tmp`:
+Копии манифеста лежат во временном каталоге и ссылаются на CSV относительными путями.
 
-| Проба | Exit | stdout | stderr (сейчас) |
+| Проба | Exit | stdout | stderr |
 | --- | ---: | --- | --- |
-| `--from abc` | 2 | пусто | `argument error: argument --from: expected an integer, got 'abc'` |
+| штатный запрос 2 → 72, оборудование 8 | 0 | 331 строка, SHA `53921a55...` | пусто |
+| stdout перенаправлен в `/dev/full` | 1 | — (приёмник отверг) | `stdout: cannot write the TSV result` |
+| в копию добавлено `bad=\uZZZZ` | 1 | пусто | `manifest <copy>: cannot parse: Malformed \uxxxx encoding.` |
+| `direct.path` заменён на абсолютный | 1 | пусто | `manifest <copy>: property direct.path: expected a path relative to the manifest directory, got '<abs>'` |
 | `direct.sha256` изменён на 64 нуля | 1 | пусто | `manifest <copy>: role direct: <csv>: SHA-256 mismatch, expected 0000..., got a97bbc...` |
 | `direct.rows=1` | 1 | пусто | `manifest <copy>: role direct: rows expected 1, got 43623` |
 | удалены `car.path/sha256/rows` | 1 | пусто | `manifest <copy>: missing required property car.path` |
-| несуществующий манифест | 1 | пусто | `manifest <path>: cannot read: ...` (JUnit) |
-| запрос без кандидатов `--from 2147483647 --to 72 --unit-type 8` | 0 | только заголовок (88 байт с `\n`) | пусто |
-| `--from-ext-id 0` вместо отсутствующего | 0 | 0 строк данных (отличается от 330 для `null`) | пусто |
-| копия с `buildMoment=2024-05-15T00:00:00+03:00` | 0 | 0 строк данных (отличается от 330) | пусто |
+| `--from abc` | 2 | пусто | `argument error: argument --from: expected an integer, got 'abc'` |
+| запрос без кандидатов `--from 2147483647` | 0 | только заголовок (88 байт с `\n`) | пусто |
 
 ## AC evidence (passed / failed / not verified)
 
 | AC | Результат | Доказательство |
 | --- | --- | --- |
-| AC-001 | PASSED | Офлайн `./gradlew --offline clean build` собрал `build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar` (SHA-256 `b0b6f1ffbc4cc63fd973bbcf92318a4ec45cd898ae4aeb3205ae3356d6959479`). JAR запущен отдельным процессом Java 21 (Corretto 21.0.5.11.1) из `/tmp` с абсолютными путями к JAR и манифесту: exit 0, 331 строка UTF-8 TSV, stderr пуст. `META-INF/MANIFEST.MF` содержит `Main-Class: com.sba.routeengine.search.RouteEngineCli`; `javap` подтверждает публичный `main(String[])`, поэтому класс доступен как Application в IDEA. Запуск из корня проекта по команде плана дал тот же вывод. |
-| AC-002 | PASSED | `Task012ManifestTest` независимо пересчитал SHA-256 (`Task004Csv.sha256`) и логические строки (`Task004Csv.count`) всех восьми ролей и сверил с `task-004/sources.json` и манифестом; параметры `buildMoment`, `dropOffDeliveryType`, `agentChartererId`, `fullNakCharterers`, `MissingColumns` и `referenceDirectories.complete` сверены с манифестом. `Task012TsvTest` подтверждает `SearchRequest` с `placeFromExtId=null` при отсутствии аргумента и `0` при `--from-ext-id 0`. Отрицательные пробы на копиях (SHA, строки, отсутствующая роль, отсутствующий манифест, ошибочный аргумент) дали ожидаемые коды 1/2, диагностику в stderr и пустой stdout; см. таблицу выше. Замена `buildMoment` и `--from-ext-id 0` изменили выдачу относительно эталона, подтверждая перенос параметров. |
-| AC-003 | PASSED | `Task012CliProcessTest.jarMatchesTask010ReferenceFromAnotherDirectory` запускает JAR из другой директории и сравнивает мультимножество строк TSV с `expected.tsv` (эталон отдельной пробы TASK-010): 330 строк, 330 уникальных ключей, все 9 колонок присутствуют, `placeTo=72`. Независимый Python-разбор подтвердил равенство мультимножества и SHA-256 вывода `53921a55...`; разбиение топологий 952=10, 519=2, 215→214=139, 995→214=121, 215→1222=58. Структурный срез TASK-006/007 повторён: 253 общих ключа `client_id=0` и 735 деталей в `result.json`, все 253 ключа присутствуют в выдаче CLI, 77 ключей вне среза включая `4ba60002d85ccb7d3c63a3ad7ad51ac2`. `Task006PublicRatesTest` (253/735) проходит в полном baseline. Запрос без кандидатов вернул код 0 и только заголовок. |
-| AC-004 | PASSED | Baseline до изменений: 32 набора, 231 тест. Candidate: 35 наборов, 246 тестов, 0 отказов/ошибок/пропусков; все 231 принятых имён сохранены (`missing_baseline_names=[]`), `system-out` 32 принятых наборов совпал. Защищённые пути (`src/main/.../search` существующие файлы, принятые тесты, `reference/`, ресурсы TASK-002/003/004, `gradle/`, `settings.gradle`, принятые SDD) не изменены; `git diff --check` exit 0. Версия Java, JAR SHA, параметры и восемь SHA снимка, SHA манифеста и эталона, команды независимого воспроизведения зафиксированы выше. |
+| AC-001 | PASSED | Офлайн `./gradlew --offline clean build` собрал `build/libs/sba-route-engine-0.0.1-SNAPSHOT-plain.jar` (SHA-256 `f73584c4...`). JAR запущен отдельным процессом Java 21 из `/tmp` с абсолютными путями: exit 0, 30 788 байт UTF-8 TSV, stderr пуст; `META-INF/MANIFEST.MF` содержит `Main-Class`, `javap` подтверждает `public static void main(String[])`. **Замечание P1 закрыто:** при stdout в `/dev/full` процесс вернул exit 1 и `stdout: cannot write the TSV result` в stderr; сквозной тест `stdoutWriteFailureReturnsOneAndReportsStdout` проходит. |
+| AC-002 | PASSED | `Task012ManifestTest` независимо пересчитал SHA-256 и логические строки всех восьми ролей и сверил с `task-004/sources.json` и манифестом; параметры снимка и `MissingColumns` сверены, `--from-ext-id` даёт `null` при отсутствии и `0` при явном значении. **Замечание P2 (разбор properties) закрыто:** ошибка разбора теперь содержит путь манифеста и причину, тест и ручная проба подтверждают. **Замечание P2 (абсолютный путь) закрыто:** абсолютный `<role>.path` отклоняется с именем свойства и словом `relative`, тест и ручная проба подтверждают; копии манифеста в тестах используют относительные ссылки. Испорченные SHA/строки, отсутствующая роль/манифест и ошибочный аргумент дают коды 1/2, stderr и пустой stdout. |
+| AC-003 | PASSED | `Task012CliProcessTest.jarMatchesTask010ReferenceFromAnotherDirectory` сравнивает мультимножество TSV с `expected.tsv`: 330 строк, 330 уникальных ключей, 9 колонок, `placeTo=72`, разбиение топологий 952=10, 519=2, 215→214=139, 995→214=121, 215→1222=58. Независимый Python-разбор подтвердил SHA-256 `53921a55...`; структурный срез TASK-006/007: 253 ключа `client_id=0`, 735 деталей, все 253 ключа в выдаче, 77 ключей вне среза включая `4ba60002d85ccb7d3c63a3ad7ad51ac2`. Пустой запрос — код 0 и только заголовок. |
+| AC-004 | PASSED | Baseline на `2ebf1a9`: 32 набора, 231 тест, 0 отказов. Candidate: 35 наборов, 249 тестов, 0 отказов/ошибок/пропусков; все 231 принятых имени сохранены, `system-out` 32 наборов совпал. Защищённые пути не изменены (см. выше), `git diff --check` exit 0. Зафиксированы версия Java, SHA JAR, SHA манифеста/эталона, параметры и восемь SHA снимка, команды воспроизведения. |
 
 ## Deviations / CR / blockers
 
-- `RouteEngineCli` отклоняет `referenceDirectories.complete=false`: в контролируемом снимке нет справочных таблиц, а неполный набор справочников не входит в срез. Поле задаётся явно в манифесте.
+- Тест отказа stdout использует JUnit `assumeTrue(Files.exists(/dev/full))`; в этом Linux-окружении `/dev/full` есть, проба выполнена и тестом, и вручную.
+- `RouteEngineCli` отклоняет `referenceDirectories.complete=false`: в контролируемом снимке нет справочных таблиц; поле задаётся явно в манифесте.
+- SHA-256 JAR не воспроизводим побайтно между сборками из-за временных меток ZIP; фиксируется SHA конкретной финальной сборки.
+- Baseline для сравнения имён воспроизведён в локальном клоне `2ebf1a9`, так как `git archive` без `.git` не проходит `Task008EnvironmentTest`.
 - Алиас `tk-check` в shell отсутствует; использован `python3 "$HOME/.workflow/workflow.py"` по `AGENTS.md`.
-- Эталонная проба и её исходник находятся вне поставки (`/tmp/task012-probe`), так как разрешённые пути задачи не включают отдельный файл пробы; её команда и результат зафиксированы выше и в `reference.properties`.
 - Противоречий между утверждёнными документами и контрактами не обнаружено; `change-request.md` не создавался.
-- Коммит, `submit`, `approve` и изменение `status.json` не выполнялись Implementer.
+- Коммит, `submit`, `approve` и изменение `status.json` Implementer не выполнял.
 
 Outcome: COMPLETED
