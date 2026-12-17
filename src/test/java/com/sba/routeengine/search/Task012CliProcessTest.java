@@ -218,6 +218,59 @@ class Task012CliProcessTest {
     }
 
     @Test
+    void duplicateDirectAndEndtoendIdsNameManifestAndBothRoles() throws Exception {
+        Path directCsv = singleRateCsv("direct-2000000000.csv");
+        Path endtoendCsv = singleRateCsv("endtoend-2000000000.csv");
+
+        Path directOnly = manifestCopy(roleSource("direct", directCsv));
+        Result acceptedDirect = run(tempDir, "--manifest", directOnly.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+        assertEquals(0, acceptedDirect.exit(), acceptedDirect.stderr());
+        assertEquals("", acceptedDirect.stderr());
+
+        Path endtoendOnly = manifestCopy(roleSource("endtoend", endtoendCsv));
+        Result acceptedEndtoend = run(tempDir, "--manifest", endtoendOnly.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+        assertEquals(0, acceptedEndtoend.exit(), acceptedEndtoend.stderr());
+        assertEquals("", acceptedEndtoend.stderr());
+
+        Path both = manifestCopy(roleSource("direct", directCsv)
+                .andThen(roleSource("endtoend", endtoendCsv)));
+        Result duplicate = run(tempDir, "--manifest", both.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+
+        assertEquals(1, duplicate.exit());
+        assertEquals("", duplicate.stdout());
+        assertTrue(duplicate.stderr().contains(both.toString()), duplicate.stderr());
+        assertTrue(duplicate.stderr().contains("direct"), duplicate.stderr());
+        assertTrue(duplicate.stderr().contains("endtoend"), duplicate.stderr());
+        assertTrue(duplicate.stderr().contains("2000000000"), duplicate.stderr());
+    }
+
+    @Test
+    void buildMomentAcceptsNamedZoneWithoutOffset() throws Exception {
+        Path zoned = manifestCopy(properties ->
+                properties.setProperty("buildMoment",
+                        "2024-04-05T00:00:00[Europe/Moscow]"));
+
+        Result result = run(tempDir, "--manifest", zoned.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+
+        assertEquals(0, result.exit(), result.stderr());
+        assertEquals("", result.stderr());
+        assertEquals(Files.readString(EXPECTED, StandardCharsets.UTF_8), result.stdout());
+
+        Path bareLocal = manifestCopy(properties ->
+                properties.setProperty("buildMoment", "2024-04-05T00:00:00"));
+        Result rejected = run(tempDir, "--manifest", bareLocal.toString(),
+                "--from", "2", "--to", "72", "--unit-type", "8");
+        assertEquals(1, rejected.exit());
+        assertEquals("", rejected.stdout());
+        assertTrue(rejected.stderr().contains(bareLocal.toString()), rejected.stderr());
+        assertTrue(rejected.stderr().contains("buildMoment"), rejected.stderr());
+    }
+
+    @Test
     void stdoutWriteFailureReturnsOneAndReportsStdout() throws Exception {
         Path full = Path.of("/dev/full");
         assumeTrue(Files.exists(full), "/dev/full is required for the stdout failure probe");
@@ -236,6 +289,25 @@ class Task012CliProcessTest {
 
         assertEquals(1, process.exitValue(), message);
         assertTrue(message.contains("stdout"), message);
+    }
+
+    private Path singleRateCsv(String name) throws IOException {
+        Path file = tempDir.resolve(name);
+        String header = "id;date_from;date_to;place_from;place_to;delivery_type;unit_type;"
+                + "charterer_id;transporter_id;place_across;place_from_ext_id;place_to_ext_id;"
+                + "is_alarm";
+        String row = "2000000000;2024-01-01;2024-12-31;2;72;8;8;8332;12380;;;0;0";
+        Files.writeString(file, header + "\n" + row + "\n", StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private Consumer<Properties> roleSource(String role, Path csv) throws IOException {
+        String sha256 = Task004Csv.sha256(csv);
+        return properties -> {
+            properties.setProperty(role + ".path", csv.getFileName().toString());
+            properties.setProperty(role + ".sha256", sha256);
+            properties.setProperty(role + ".rows", "1");
+        };
     }
 
     private Path manifestCopy(Consumer<Properties> mutation) throws IOException {

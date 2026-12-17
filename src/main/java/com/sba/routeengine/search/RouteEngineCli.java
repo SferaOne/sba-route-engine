@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.DateTimeException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -156,6 +159,15 @@ public final class RouteEngineCli {
                 manifest.fullNakCharterers(),
                 ReferenceDirectories.assumeComplete());
 
+        RateSet directAndEndtoend;
+        try {
+            directAndEndtoend = RateSet.of(concat(sources.get("direct").rates(),
+                    sources.get("endtoend").rates()));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("manifest " + manifest.path()
+                    + ": roles direct, endtoend: " + describe(e), e);
+        }
+
         DropOffUnit dropOff = new DropOffUnit(sources.get("dropoff"));
         RateSet sea = sources.get("sea");
         RateSet rail = sources.get("rail");
@@ -164,8 +176,7 @@ public final class RouteEngineCli {
                 new SocSearchOrchestrator(new SeaUnit(sources.get("socsea")),
                         new RailUnit(rail), new RentUnit(sources.get("rent"))),
                 new SeaUnit(sea),
-                new SingleRateUnit(RateSet.of(concat(sources.get("direct").rates(),
-                        sources.get("endtoend").rates()))),
+                new SingleRateUnit(directAndEndtoend),
                 new RoadUnit(sources.get("car"), dropOff));
 
         List<RouteCandidate> candidates;
@@ -208,13 +219,8 @@ public final class RouteEngineCli {
                     "manifest " + manifestPath + ": cannot parse: " + e.getMessage(), e);
         }
 
-        ZonedDateTime buildMoment;
-        try {
-            buildMoment = ZonedDateTime.parse(required(manifestPath, properties, "buildMoment"));
-        } catch (DateTimeParseException e) {
-            throw new IllegalStateException("manifest " + manifestPath
-                    + ": property buildMoment: invalid zoned date-time", e);
-        }
+        ZonedDateTime buildMoment = parseBuildMoment(manifestPath,
+                required(manifestPath, properties, "buildMoment"));
         int dropOffDeliveryType = requiredInt(manifestPath, properties, "dropOffDeliveryType");
         int agentChartererId = requiredInt(manifestPath, properties, "agentChartererId");
         Set<Integer> fullNakCharterers = parseList(manifestPath, properties,
@@ -258,6 +264,25 @@ public final class RouteEngineCli {
         }
         return new Manifest(manifestPath, buildMoment, dropOffDeliveryType, agentChartererId,
                 fullNakCharterers, missingColumns, sources);
+    }
+
+    private static ZonedDateTime parseBuildMoment(Path manifest, String text) {
+        try {
+            return ZonedDateTime.parse(text);
+        } catch (DateTimeParseException offsetMissing) {
+            int bracket = text.indexOf('[');
+            if (bracket > 0 && text.endsWith("]")) {
+                try {
+                    LocalDateTime local = LocalDateTime.parse(text.substring(0, bracket));
+                    ZoneId zone = ZoneId.of(text.substring(bracket + 1, text.length() - 1));
+                    return local.atZone(zone);
+                } catch (DateTimeException ignored) {
+                    // fall through to the common diagnostic
+                }
+            }
+            throw new IllegalStateException("manifest " + manifest
+                    + ": property buildMoment: invalid zoned date-time", offsetMissing);
+        }
     }
 
     private static Map<String, RateSet> loadSources(Manifest manifest) {
